@@ -310,3 +310,13 @@ def test_pages_are_labelled_with_names_learned_later():
     run = {"company": "Northwind Foods", "steps": {"identify": {"output": {"other_names": [
         {"name": "Northwind Group", "could_mean_other": False}]}}}}
     assert with_known_names({"pages": [page], "dropped": []}, run)["pages"][0]["source_type"] == "company"
+
+
+def test_a_double_click_cannot_decide_the_next_draft():
+    add(), add()
+    app = open_page("review.py")
+    button(app, "Weak hook").click().run()
+    assert "Draft rejected: Weak hook" in app.success[0].value
+    assert not any(b.label in ("Weak hook", "Approve") for b in app.button)
+    button(app, "Review the next draft (1 waiting)").click().run()
+    assert button(app, "Approve")

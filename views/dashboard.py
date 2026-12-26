@@ -102,7 +102,7 @@ if not picked or picked[0] >= len(shown):
 
 run = shown[picked[0]]
 st.divider()
-title, state = st.columns([4, 1], vertical_alignment="center")
+title, state = st.columns([3, 1], vertical_alignment="center")
 title.header(esc(f"{run['name']}, {run['company']}"))
 with state:
     badge(run)

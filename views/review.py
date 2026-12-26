@@ -33,7 +33,7 @@ def decide(run_id: int, version: int, decision: str, note: str | None, reason: s
                  final_subject=subject, final_email=text, reject_reason=reason,
                  edits=compare(draft["subject"], draft["email"], subject, text))
     st.session_state.pop("review_id", None)
-    st.session_state.notice = "Draft approved. Find it on the dashboard." if decision == "approved" else "Draft rejected."
+    st.session_state.decided = "Draft approved." if decision == "approved" else f"Draft rejected: {reason}."
 
 
 def use_hook(run_id: int, draft: dict, hook_id: int) -> None:
@@ -87,6 +87,12 @@ show_notice()
 working = runner.active()  # read before the runs, so a redraft that finishes meanwhile still refreshes the screen
 waiting = [run for run in store.every_run() if run["status"] in store.TO_REVIEW]
 st.title("Review drafts")
+if decided := st.session_state.pop("decided", None):
+    st.success(f"{decided} You can find it on the dashboard.")
+    # Stop here, so a double click can't also decide the next draft.
+    if waiting:
+        st.button(f"Review the next draft ({len(waiting)} waiting)", type="primary")
+        st.stop()
 if not waiting:
     st.markdown("Nothing is waiting for review. Start a run, and its draft will appear here.")
     if st.button("Start a run", type="primary"):
@@ -145,10 +151,10 @@ with email:
     st.caption("Approving saves this version. It does not send anything.")
     with st.container(border=True):
         st.markdown("**Or reject it.** One click on a reason rejects the draft.")
-        columns = st.columns(3)
-        for number, reason in enumerate(REASONS):
-            columns[number % 3].button(reason, on_click=decide, args=(run_id, version, "rejected", None, reason),
-                                       width="stretch", disabled=busy, key=f"reject{number}")
+        with st.container(horizontal=True):  # buttons wrap to the next line, so their labels are never cut
+            for number, reason in enumerate(REASONS):
+                st.button(reason, on_click=decide, args=(run_id, version, "rejected", None, reason),
+                          disabled=busy, key=f"reject{number}")
     show_earlier(run_id, draft, judged["facts"])
 
 with evidence:

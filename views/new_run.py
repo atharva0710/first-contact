@@ -58,7 +58,7 @@ def progress() -> None:
     if run is None:
         return
     st.divider()
-    title, state = st.columns([4, 1], vertical_alignment="center")
+    title, state = st.columns([3, 1], vertical_alignment="center")
     title.header(esc(f"{run['name']}, {run['company']}"))
     reveal = None
     if replay:
