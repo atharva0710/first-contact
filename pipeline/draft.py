@@ -7,6 +7,7 @@ A failed draft is rewritten once. If it still fails, the rep sees the problems.
 
 import json
 import re
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -104,8 +105,8 @@ Three short paragraphs, 60 to 100 words in total:
 Sounding human:
 - They know their own business. Mention the hook briefly to show why you are writing. Do not recite its
   details, goals or figures back to them. Usually leave figures out. If you need one, copy it exactly.
-- Never write "it was reported", "according to", or "I do not know how things stand". Write "I read in
-  February that...". Only if "prospect_said_it" is true may you write "Back in June you said...".
+- Never write "it was reported", "according to", or "I do not know how things stand". Only if
+  "prospect_said_it" is true may you write "Back in June you said...".
 - Do not paste the seller description. Say it the way you would aloud.
 
 Honesty:
@@ -124,7 +125,8 @@ Honesty:
 
 When:
 - If the hook is more than 3 months old or its event date is unknown, say when, with a month or a year.
-  If the event date is unknown, that is when you read it or when it was published: "I read in January that...".
+  If the event date is known, say when it happened and not when you read it: "I saw that you bought X in March".
+  If the event date is unknown, say when it was published: "I read in January that...".
 - Never call such news "recent", "new", "latest" or say they "just" did it.
 
 If "no_known_link" is true, we know of no link between the hook and what the seller does. This replaces
@@ -225,6 +227,12 @@ def old_news_problems(text: str, hook: dict) -> list[str]:
     if basis == "event" and age_in_days(hook, today) <= OLD_NEWS_DAYS:
         return []
     problems = []
+    if len(hook["event_date"] or "") >= 7:  # we know the month, so any other month misleads
+        month = datetime.strptime(hook["event_date"][:7], "%Y-%m").strftime("%B")
+        for sentence in statements_about_them(text):
+            for named in re.findall(rf"\b{MONTH}\b", sentence):
+                if named != month:
+                    problems.append(f'Says "{named}", but it happened in {month}. Say when it happened, not when you read it.')
     happened = basis == "event" or hook["event_date"] == str(today.year)
     dated = hook["event_date"] if happened else hook["published"]  # what "this year" is checked against
     about_them = statements_about_them(text)

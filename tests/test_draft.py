@@ -254,6 +254,9 @@ def test_linking_phrases_only_matter_without_a_link(sentence, flagged):
         ("I read last month that you bought 2 bakeries.", "2026-02-17", None, "last month"),
         ("In February, you bought 2 bakeries.", "2026-02-17", None, "Say when you read it"),
         ("In September, you bought 2 bakeries.", "2026-02-17", "2025-09", None),
+        # Sergey's real draft: announced on 22 January, but copied by a newspaper in February.
+        ("I read in February that Northwind Foods bought 2 bakeries.", "2026-02-14", "2026-01-22", "happened in January"),
+        ("I saw that Northwind Foods bought 2 bakeries in January.", "2026-02-14", "2026-01-22", None),
     ],
 )
 def test_old_news_must_not_look_new(sentence, published, event, problem):
