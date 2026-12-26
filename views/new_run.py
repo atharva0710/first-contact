@@ -5,7 +5,8 @@ import time
 import streamlit as st
 
 from pipeline import clock, runner, store
-from views.components import badge, day, esc, show_next_action, show_notice, show_steps, when
+from pipeline.ai import FAST_MODELS, careful_models, prototype_mode
+from views.components import badge, day, esc, show_next_action, model_name, show_notice, show_steps, when
 
 REPLAY_SECONDS = 1.5  # per step
 TAVILY_CREDITS = 7  # for a new prospect: 6 searches, and about 1 to read the best pages in full
@@ -15,6 +16,10 @@ st.title("Who are you writing to?")
 if clock.is_fixed():
     st.info(f"Test mode: today is fixed at {day(clock.today().isoformat())}, and saved responses are reused "
             "however old they are.", icon=":material/event_busy:")
+if prototype_mode():
+    st.warning(f"**Prototype mode is on.** {model_name(FAST_MODELS[0])} does every step, so you can try more prospects a "
+               "day. It makes more mistakes about who the person is and which fact is best. Turn it off for real drafts.",
+               icon=":material/science:")
 
 with st.form("prospect", border=False):
     name, company, role = st.columns(3)
@@ -22,8 +27,9 @@ with st.form("prospect", border=False):
     company = company.text_input("Company", max_chars=80, placeholder="Lakeland Fire + Safety")
     role = role.text_input("Role", max_chars=80, placeholder="CFO")
     fresh = st.checkbox("Ignore saved responses", help=f"Asks every service again. Uses about {TAVILY_CREDITS} Tavily credits "
-                        "(searching and reading pages) and 3 careful Gemini requests. A request that times out also counts, "
-                        "and another model is then asked. Each careful model allows about 20 a day.")
+                        "(searching and reading pages) and 3 careful Gemini requests, plus 2 to 4 to write and check. "
+                        "A request that times out also counts, and is then tried again or sent to another model. "
+                        f"{model_name(careful_models()[0])}, used first, allows {500 if prototype_mode() else 20} a day.")
     submitted = st.form_submit_button("Start research", type="primary")
 
 if submitted:

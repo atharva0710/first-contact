@@ -380,3 +380,28 @@ def test_job_board_roles_and_failures_are_shown():
     assert "1 open finance role" in label and "job board could not be read" in label and "searches failed" not in label
     assert any("open roles may be missing" in w.value for w in app.warning)
     assert sources.LABELS["job_board"] in texts(app)
+
+
+def test_prototype_mode_is_announced_only_when_on(monkeypatch):
+    assert not open_page("new_run.py").warning
+    monkeypatch.setenv("PROTOTYPE_MODE", "on")
+    [note] = open_page("new_run.py").warning
+    assert "Prototype mode is on" in note.value and "Gemini 3.5 Flash Lite" in note.value
+
+
+@pytest.mark.parametrize("name, key", [("new_run.py", "run_id"), ("review.py", "review_id")])
+def test_a_prototype_run_stays_marked_after_the_mode_is_off(name, key):
+    run_id = add()
+    for step in ("identify", "extract", "draft"):
+        store.save_step(run_id, step, store.get(run_id)["steps"][step]["output"], 1.0, models=["gemini-3.5-flash-lite"])
+    app = open_page(name, **{key: run_id})
+    note = next(w.value for w in app.warning if "Prototype run" in w.value)
+    assert "Confirm the person, Extract facts." in note
+    if name == "new_run.py":
+        assert any("Extract facts** (1s, Gemini 3.5 Flash Lite)" in e.label for e in app.expander)
+
+
+def test_a_normal_run_is_not_marked_as_a_prototype():
+    run_id = add()  # models not recorded, like the oldest runs
+    store.save_step(run_id, "draft", DRAFT, 1.0, models=["gemini-3.5-flash-lite"])  # writing always uses it
+    assert not any("Prototype" in w.value for w in open_page("review.py", review_id=run_id).warning)

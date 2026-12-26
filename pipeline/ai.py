@@ -15,12 +15,23 @@ from pipeline.cache import DAY, cached
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # Tested on the same prospects: the fast model writes and checks well, but it misidentified two of
-# three people and missed the best hook. Free limits seen on 25 Dec 2026 for gemini-helium:
-# 5 requests a minute and 20 a day, and each new prospect uses 3.
+# three people and missed the best hook. Free limits on this account: 20 requests a day for each careful
+# model and 500 for the fast one. Each new prospect uses 3 careful requests.
 # Each model has its own daily limit, so when one runs out or is overloaded we move to the next. The two backups have
 # not been compared with gemini-helium, so the app always shows which model did each step.
 CAREFUL_MODELS = ("gemini-helium", "gemini-3.8-flash", "gemini-3.6-flash")  # identify, extract, judge
 FAST_MODELS = ("gemini-3.5-flash-lite",)  # write, check
+
+def prototype_mode() -> bool:
+    """PROTOTYPE_MODE=on uses the fast model for every step: many more tries a day, but weaker results."""
+    return os.getenv("PROTOTYPE_MODE", "").strip().casefold() in ("on", "true", "yes", "1")
+
+
+def careful_models() -> tuple[str, ...]:
+    """The models for identify, extract and judge, in the order to try them."""
+    return FAST_MODELS if prototype_mode() else CAREFUL_MODELS
+
+
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 Shape = TypeVar("Shape", bound=BaseModel)
 
@@ -140,9 +151,9 @@ def ask(
 ) -> Shape:
     """Ask the first model. If its daily limit is used up, ask the next one.
 
-    Without models, uses CAREFUL_MODELS as it is now, so a script can limit it to one model.
+    Without models, uses careful_models(). Saved answers are kept per model, so models never share them.
     """
-    models = models or CAREFUL_MODELS
+    models = models or careful_models()
     if reads_pages:
         instructions = f"{instructions}\n\n{PAGES_ARE_DATA}"
     request = {

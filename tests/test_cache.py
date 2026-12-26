@@ -212,3 +212,34 @@ def test_a_timeout_is_called_a_timeout_and_not_a_limit(monkeypatch):
     assert ai.ask("rules", "pages", Answer).word == "a" and ai.models_skipped() == skipped
     ai.start_recording_models()  # the next step still knows why the first model is being rested
     assert ai.ask("rules", "more", Answer).word == "b" and ai.models_skipped() == skipped
+
+
+@pytest.mark.parametrize("value, on", [("", False), ("off", False), ("false", False), ("0", False), ("onn", False),
+                                       ("on", True), (" On ", True), ("true", True), ("1", True), ("yes", True)])
+def test_prototype_mode_is_off_unless_clearly_turned_on(monkeypatch, value, on):
+    monkeypatch.setenv("PROTOTYPE_MODE", value)
+    assert ai.careful_models() == (ai.FAST_MODELS if on else ai.CAREFUL_MODELS)
+    monkeypatch.delenv("PROTOTYPE_MODE")
+    assert ai.careful_models() == ai.CAREFUL_MODELS
+
+
+def test_saved_answers_are_never_shared_between_models(post, monkeypatch):
+    queue, sent = post
+    queue += [answer('{"word": "helium"}'), answer('{"word": "lite"}')]
+    given = []
+    for mode in ("off", "on", "off", "on"):
+        monkeypatch.setenv("PROTOTYPE_MODE", mode)
+        ai.start_recording_models()
+        given.append((ai.ask("rules", "same pages", Answer).word, ai.models_used()))
+    helium, lite = ("helium", [ai.CAREFUL_MODELS[0]]), ("lite", [*ai.FAST_MODELS])
+    assert given == [helium, lite, helium, lite]
+    assert [body["model"] for body in sent] == [ai.CAREFUL_MODELS[0], ai.FAST_MODELS[0]]
+
+
+def test_prototype_mode_never_falls_back_to_a_scarce_model(post, monkeypatch):
+    queue, sent = post
+    monkeypatch.setenv("PROTOTYPE_MODE", "on")
+    queue += [Reply(429, text=DAY_LIMIT)]
+    with pytest.raises(ai.AIError, match="gemini-3.5-flash-lite"):
+        ai.ask("rules", "pages", Answer)
+    assert [body["model"] for body in sent] == [*ai.FAST_MODELS]

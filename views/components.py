@@ -8,7 +8,7 @@ from datetime import datetime
 import streamlit as st
 
 from pipeline import clock, runner, sources, store
-from pipeline.ai import CAREFUL_MODELS, WHY_SKIPPED
+from pipeline.ai import CAREFUL_MODELS, FAST_MODELS, WHY_SKIPPED
 from pipeline.judge import cautions, date_basis, level, written_date
 
 STATUS = {  # label, colour, icon
@@ -89,8 +89,13 @@ def model_name(model: str) -> str:
     return model.replace("-", " ").title()
 
 
-def show_backup_note(run: dict) -> None:
-    """Which steps a backup model did, and why the models before it did not."""
+def show_model_notes(run: dict) -> None:
+    """Which steps the fast model or a backup model did, and why."""
+    fast = [runner.STEPS[step] for step in ("identify", "extract", "judge")
+            if any(m in FAST_MODELS for m in run["steps"].get(step, {}).get("models", []))]
+    if fast:
+        st.warning(f"**Prototype run.** {model_name(FAST_MODELS[0])} did these careful steps: {', '.join(fast)}. "
+                   "It makes more mistakes there, so check every fact before you use this draft.", icon=":material/science:")
     lines, used = [], []
     for step, title in runner.STEPS.items():
         saved = run["steps"].get(step)
@@ -268,7 +273,7 @@ SHOW = {"research": show_research, "identify": show_identify, "extract": show_ex
 def show_steps(run: dict, reveal: int | None = None) -> None:
     """The five steps with their results. reveal limits how many are shown, for a replay."""
     if reveal is None:
-        show_backup_note(run)
+        show_model_notes(run)
     next_step = next((step for step in runner.STEPS if step not in run["steps"]), None)
     working = runner.active() if runner.active().get("run_id") == run["id"] else {}
     for index, (step, title) in enumerate(runner.STEPS.items()):

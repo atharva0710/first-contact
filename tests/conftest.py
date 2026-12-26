@@ -14,6 +14,7 @@ def separate_from_real_data(tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "_busy_until", {})
     for name in ("TEST_TODAY", "APP_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PROTOTYPE_MODE", "")  # set but empty, so opening the app can't load it from .env
 
     def blocked(*args, **kwargs):
         raise AssertionError("A test tried to use the real network.")

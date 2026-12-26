@@ -9,8 +9,8 @@ from pipeline.ai import AIError
 from pipeline.draft import Email, check, claim_for
 from pipeline.edits import compare
 from pipeline.judge import cautions, level, load_seller
-from views.components import (badge, esc, fact_date, hook_in_use, link, show_backup_note, show_fit_warnings, show_judge,
-                              show_notice, show_picture, site, source_label, when)
+from views.components import (badge, esc, fact_date, hook_in_use, link, show_fit_warnings, show_judge,
+                              show_notice, show_model_notes, show_picture, site, source_label, when)
 
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
@@ -112,7 +112,7 @@ hook = hook_in_use(run)
 version = version_of(draft)
 busy = bool(working.get("redraft")) and working.get("run_id") == run_id
 
-show_backup_note(run)
+show_model_notes(run)
 show_fit_warnings(judged)
 if busy:
     wait_for_redraft(run_id)

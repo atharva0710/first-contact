@@ -46,13 +46,13 @@ def saved_run(tmp_path, monkeypatch):
     sent = []
 
     def fake_step(step, run):
-        answer = cache.cached("gemini", {"models": ai.CAREFUL_MODELS}, lambda: send(), max_age=1)
+        answer = cache.cached("gemini", {"models": ai.careful_models()}, lambda: send(), max_age=1)
         return {"best_hook": 1, "facts": [fact(1, "hook", answer)]}
 
     def send():
         if len(sent) == limit[0]:
             raise ai.AIError("Today's free Gemini limit is used up")
-        sent.append(ai.CAREFUL_MODELS)
+        sent.append(ai.careful_models())
         return 80
 
     limit = [99]
@@ -60,8 +60,9 @@ def saved_run(tmp_path, monkeypatch):
     return run_id, sent, limit
 
 
-def test_each_repeat_is_new_and_a_limit_wastes_nothing(saved_run, capsys):
+def test_each_repeat_is_new_and_a_limit_wastes_nothing(saved_run, monkeypatch, capsys):
     run_id, sent, limit = saved_run
+    monkeypatch.setenv("PROTOTYPE_MODE", "on")  # must not replace the model being measured
     before = cache.ROOT, ai.CAREFUL_MODELS
     limit[0] = 2
     m.main([str(run_id), "--yes", "--model", "one-model"])

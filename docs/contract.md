@@ -75,12 +75,13 @@ Existing: `use, score, ratings, reason, limited_by, claim`.
 
 ## AI: `pipeline/ai.py`
 
-- `ask(instructions, content, shape, reads_pages=True, models=None)`: None means `CAREFUL_MODELS`, looked up when
-  called, so a script can compare repeats on a single model.
+- `ask(instructions, content, shape, reads_pages=True, models=None)`: None means `careful_models()`:
+  `CAREFUL_MODELS`, or `FAST_MODELS` when `PROTOTYPE_MODE` is on. Saved answers are kept per model.
 
 ## Settings (environment variables)
 
 - `TEST_TODAY`: fixes the date.
+- `PROTOTYPE_MODE`: `on` makes the fast model do every step. Anything else, or nothing, is off.
 - `APP_PASSWORD`: when set, the app asks for it. Required if the app listens on anything but this computer.
 - `RUNS_DB` (exists): where the run history file lives.
 - `CACHE_DIR` (new): where saved responses live. Default `data/cache`.

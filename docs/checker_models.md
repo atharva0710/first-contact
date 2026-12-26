@@ -11,20 +11,34 @@ the checker may be blind to as well. Only the AI check is discussed here; the co
 - 1 more check each time the rep re-checks an edit
 - 1 to 2 more writes and checks for each "Use this hook"
 
-Seen on 25 December for `gemini-helium`: 5 requests a minute, 20 a day, reset at midnight Pacific.
-Limits appeared separate per model. Google does [not publish](https://aistudio.google.com/docs/rate-limits)
-free limits for these text models (they are shown in your AI Studio dashboard), so below, 20 a day for
-`gemini-3.8-flash` and `gemini-3.6-flash` is an **assumption**, and the flash-lite limit is **unknown**.
-All four have a [free tier](https://aistudio.google.com/docs/pricing), where Google may use what we send to
-improve its products.
+## Free limits on our account
+
+| Model | Requests a day | Used for |
+| --- | --- | --- |
+| Gemini Helium | 20 | careful steps, first choice |
+| Gemini 3.8 Flash | 20 | careful steps, first backup |
+| Gemini 3.6 Flash | 20 | careful steps, second backup |
+| Gemini Hydrogen | 20 | not used |
+| Gemini 3.5 Flash-Lite | 500 | writing and checking, and every step in prototype mode |
+| Gemini 3.1 Flash-Lite | 500 | not used |
+
+These are the account's own figures, given by its owner. Google does
+[not publish](https://aistudio.google.com/docs/rate-limits) them, and they can change. Each model has its own
+limit, which resets at midnight Pacific. On 25 December we also hit 5 requests a minute on Helium.
+On the [free tier](https://aistudio.google.com/docs/pricing), Google may use what we send to improve its products.
+
+So the careful models allow about 6 new prospects a day each, or 20 with all three (60 requests, 3 each).
+Writing and checking share 500, which is enough for over 100 prospects, so Flash-Lite is not what limits us.
 
 ## Options
 
 | Checker | Checks a day | Prospects a day | Main catch |
 | --- | --- | --- | --- |
-| Keep flash-lite | unknown, not hit so far | 6 on the main model, about 20 using all three careful models | same model as the writer |
+| Keep `gemini-3.5-flash-lite` | 500, shared with the writer | 6 on the main model, about 20 using all three careful models | same model as the writer |
 | `gemini-helium` (main) | shares its 20 | 4 to 5 | costs the scarcest requests |
 | `gemini-3.6-flash` or `3.8-flash` | 20 | still 6 on the main model; 10 to 20 get an independent check | uses up a backup; 12 to 15 in total, not 20 |
+| Gemini Hydrogen | 20 | 6 on the main model, about 20 using all three; up to 20 get an independent check | uses up no backup, but we have never tried it |
+| Gemini 3.1 Flash-Lite | 500 | 6 on the main model, about 20 using all three | uses up no backup, but it is an older model from the same family as the writer |
 | Groq `gpt-oss-120b` | about 65 (our estimate) | the Gemini limit still decides | new key, new code, limits unclear |
 | Cloudflare Workers AI | about 80 (our estimate) | the Gemini limit still decides | new account and code; reply shape not guaranteed |
 
@@ -47,8 +61,9 @@ guess for the model's thinking.
 
 ## Recommendation
 
-Test `gemini-3.6-flash` as the checker, with flash-lite as the fallback when its limit runs out. It needs no
-new account, key or code for another provider, and it is the last backup in line, so it costs the least.
+Test Gemini Hydrogen as the checker, with 3.5 Flash-Lite as the fallback when its limit runs out. It needs no new
+account, key or code for another provider. The app does not use it yet, so its 20 requests are spare, while
+3.6 Flash, our earlier pick, would use up a backup. Its exact API name and quality still need checking.
 It is still a Gemini model, so it is less independent than another company's would be.
 
 **Test before switching** (planted mistakes):

@@ -132,6 +132,7 @@ def main(argv: list[str] | None = None) -> None:
     before = cache.ROOT, ai.CAREFUL_MODELS, os.environ.get("TEST_TODAY")
     os.environ["TEST_TODAY"] = day  # also means saved answers never expire
     ai.CAREFUL_MODELS = (options.model,)  # one model only, never a backup
+    os.environ["PROTOTYPE_MODE"] = "off"  # it would replace the model being measured
     results = []
     try:
         for number in range(1, options.times + 1):
