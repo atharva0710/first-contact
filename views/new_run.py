@@ -1,0 +1,80 @@
+"""Start a run and watch each step."""
+
+import time
+
+import streamlit as st
+
+from pipeline import runner, store
+from views.components import badge, esc, show_next_action, show_notice, show_steps, when
+
+REPLAY_SECONDS = 1.5  # per step
+
+show_notice()
+st.title("Who are you writing to?")
+
+with st.form("prospect", border=False):
+    name, company, role = st.columns(3)
+    name = name.text_input("Name", max_chars=80, placeholder="Calven Swinea")
+    company = company.text_input("Company", max_chars=80, placeholder="Lakeland Fire + Safety")
+    role = role.text_input("Role", max_chars=80, placeholder="CFO")
+    fresh = st.checkbox("Ignore saved responses", help="Asks every service again. Uses 6 Tavily credits and 3 careful Gemini requests. Each careful model allows about 20 a day.")
+    submitted = st.form_submit_button("Start research", type="primary")
+
+if submitted:
+    name, company, role = (" ".join(x.split()) for x in (name, company, role))
+    if not all(len(x) >= 2 for x in (name, company, role)):
+        st.error("Fill in the name, company and role. All three help find the right person.")
+    else:
+        run_id = runner.start(name, company, role, fresh)
+        if run_id is None:
+            st.warning("Another run is in progress. Start this one when it finishes.")
+        else:
+            st.session_state.run_id = run_id
+            st.session_state.pop("replay", None)
+
+run_id = st.session_state.get("run_id") or runner.active().get("run_id")
+if run_id is None:
+    st.markdown(
+        "The process finds public news about them, picks the one fact most worth mentioning, and drafts "
+        "a short email for you to review. A new prospect takes about two minutes."
+    )
+    st.stop()
+
+replay = st.session_state.get("replay")
+is_live = runner.active().get("run_id") == run_id
+
+
+@st.fragment(run_every=1 if is_live or replay else None)
+def progress() -> None:
+    now_live = runner.active().get("run_id") == run_id
+    if now_live != is_live or st.session_state.get("run_id", run_id) != run_id:
+        st.rerun()  # it started, finished or was replaced: redraw the whole screen
+    run = store.get(run_id)
+    if run is None:
+        return
+    st.divider()
+    title, state = st.columns([4, 1], vertical_alignment="center")
+    title.header(esc(f"{run['name']}, {run['company']}"))
+    reveal = None
+    if replay:
+        reveal = int((time.time() - replay) / REPLAY_SECONDS)
+        if reveal > len(run["steps"]):
+            st.session_state.pop("replay", None)
+            st.rerun()
+        state.badge("Replay", color="gray", icon=":material/history:")
+        st.info(f"This is a replay of a saved run from {when(run['created_at'])}. Nothing is being requested now.")
+    else:
+        with state:
+            badge(run)
+    show_steps(run, reveal)
+    if replay:
+        return
+    if run["status"] in store.TO_REVIEW:
+        if st.button("Review the draft", type="primary", key="to_review"):
+            st.session_state.review_id = run_id
+            st.switch_page("views/review.py")
+    elif not is_live:
+        show_next_action(run)
+
+
+progress()

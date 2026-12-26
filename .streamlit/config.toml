@@ -1,0 +1,25 @@
+[theme]
+base = "light"
+primaryColor = "#2F4BD8"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EFF3F8"
+textColor = "#1B2340"
+borderColor = "#D5DCE8"
+linkColor = "#2F4BD8"
+greenColor = "#1F7A4D"
+orangeColor = "#9A5B00"
+redColor = "#B3261E"
+baseRadius = "6px"
+font = "'Schibsted Grotesk':https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap, sans-serif"
+headingFontSizes = ["2rem", "1.4rem", "1.1rem"]
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# Only this computer can open the app: it has no login, and anyone who can open it can use up the
+# daily limits. Change this only together with a login.
+address = "localhost"

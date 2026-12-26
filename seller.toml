@@ -1,0 +1,35 @@
+# What the outreach is selling. Drafts may only make claims about Zamp that appear here.
+# Written from Zamp's public material. CHECK THIS before using it.
+# Case study project: not an official Zamp tool.
+
+name = "Zamp"
+one_liner = "AI employees that take on finance and back-office work end to end, with people handling the exceptions."
+
+claims = [
+  "Handles accounts payable work: reads invoices, validates suppliers, matches purchase orders and receipts, and routes approvals.",
+  "Works on top of the systems a team already has, including the ERP, instead of replacing them.",
+  "Sends cases outside the agreed limits to a person, with the source documents and a specific question.",
+  "Also handles other finance work, such as matching customer payments, reconciling accounts and preparing month-end entries.",
+  "Finance teams write and change the AI's rules in plain language, without needing engineers.",
+]
+
+buyers = ["CFO", "VP Finance", "Controller", "Head of Accounts Payable", "Head of Finance Operations"]
+
+strong_signals = [
+  "Hiring for accounts payable, accounting or finance operations roles",
+  "Rapid growth, funding, acquisitions or new countries that add finance workload",
+  "Public comments about slow or manual finance processes",
+  "Changing ERP or finance systems",
+]
+
+weak_signals = ["Awards", "Product launches", "General brand or marketing news"]
+
+# Never used as a hook, however relevant they look.
+blocked_topics = ["Layoffs", "Lawsuits or investigations", "Personal or health news", "Deaths or accidents"]
+
+sources = [
+  "https://www.zamp.ai/blogs/ai-agents-automate-invoice-processing",
+  "https://www.zamp.ai/blogs/from-flag-to-fix-how-a-digital-employee-resolves-ap-invoice-exceptions-end-to-end",
+  "https://www.zamp.ai/blogs/ai-for-finance-operations",
+  "https://www.zamp.ai/blogs/ai-employee-examples",
+]
