@@ -258,6 +258,13 @@ def old_news_problems(text: str, hook: dict) -> list[str]:
     return problems
 
 
+def shown_dates(hook: dict) -> dict:
+    """The dates the AI sees. A known event date stands alone: a later article's date would only confuse it."""
+    if date_basis(hook, clock.today()) == "event":
+        return {"event_date": hook["event_date"]}
+    return {"published": hook["published"], "event_date": hook["event_date"] or "unknown"}
+
+
 def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
     """Checks that need no AI."""
     text = f"{email.subject}\n{email.body}"
@@ -337,9 +344,8 @@ def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, f
     hidden = {fact["id"]: fact for fact in facts if level(fact) != "hook" and fact["id"] != chosen}
     allowed = [f"{p.name} is {role} at {p.company}."]
     if hook:
-        known = date_basis(hook) == "event" or hook["event_date"] == str(clock.today().year)
-        when = hook["event_date"] if known else "unknown"
-        allowed.append(f"{hook['statement']} Source, published {hook['published']}, event date {when}: {hook['quote']}")
+        dates = ", ".join(f"{name.replace('_', ' ')} {value}" for name, value in shown_dates(hook).items())
+        allowed.append(f"{hook['statement']} Source, {dates}: {hook['quote']}")
     content = {
         "today": clock.today().isoformat(),
         "email": email.model_dump(),
@@ -376,8 +382,7 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
     brief = {
         "today": today.isoformat(),
         "to": {"name": p.name, "role": role, "company": p.company},
-        "hook": {"fact": hook["statement"], "source_quote": hook["quote"], "published": hook["published"],
-                 "event_date": hook["event_date"]} if hook else None,
+        "hook": {"fact": hook["statement"], "source_quote": hook["quote"], **shown_dates(hook)} if hook else None,
         "prospect_said_it": bool(hook and hook["category"] == "own_words" and hook["about"] == "person"),
         "hook_age": age,
         "seller": {"name": seller["name"], "what_it_is": seller["one_liner"], "claim": claim},
@@ -396,7 +401,8 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
         brief["your_last_draft"] = email.model_dump()
         brief["fix_these_problems"] = problems
 
-    best = min(attempts, key=lambda attempt: len(attempt["problems"]))
+    # On a tie, keep the later draft: it was written to fix the first one's problems.
+    best = min(reversed(attempts), key=lambda attempt: len(attempt["problems"]))
     status = "needs_attention" if best["problems"] else "ready" if hook else "low_confidence"
     first_name = p.name.split()[0]
     return {

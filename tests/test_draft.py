@@ -107,6 +107,20 @@ def test_still_failing_is_flagged_not_hidden(monkeypatch):
     assert result["status"] == "needs_attention" and result["problems"]
 
 
+def test_a_known_event_date_is_the_only_date_the_ai_sees(monkeypatch):
+    """The checker once called "January" wrong because the article it was given was from February."""
+    hook = {**HOOK, "event_date": "2026-11-03"}
+    _, sent = run(monkeypatch, [GOOD, approve(GOOD)], {**JUDGED, "facts": [hook, LOSS]})
+    assert all("2026-11-20" not in json.dumps(content) and "2026-11-03" in json.dumps(content) for _, content in sent)
+
+
+def test_a_tie_keeps_the_later_draft(monkeypatch):
+    first = GOOD.model_copy(update={"subject": "After the layoffs"})
+    second = GOOD.model_copy(update={"subject": "About the layoffs"})
+    result, _ = run(monkeypatch, [first, approve(first), second, approve(second)])
+    assert result["subject"] == "About the layoffs"
+
+
 def test_no_hook_gives_a_low_confidence_draft(monkeypatch):
     email = GOOD.model_copy(update={"body": GOOD.body.replace("bought 2 bakeries", "is a company")})
     judged = {**JUDGED, "facts": [LOSS], "best_hook": None}
