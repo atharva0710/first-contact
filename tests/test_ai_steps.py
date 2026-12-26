@@ -163,3 +163,90 @@ def test_a_vaguer_date_does_not_disagree():
 )
 def test_dates_in(text, dates):
     assert e.dates_in(text) == dates
+
+
+RETIRING = "Jeff Tripician, chief executive officer of Charcuterie Artisans, is announcing his retirement"
+
+
+def leader(statement, quote=RETIRING, title="Charcuterie Artisans CEO announces retirement", category="leadership"):
+    candidate = e.Fact(statement=statement, category=category, about="other", event_date=None, story=1,
+                       quote=quote, other_dates=[])
+    kept, _ = e.check([candidate], group_stories([page(title=title, text=quote)]), "Charcuterie Artisans, LLC")
+    return [x["about"] for x in kept]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Jeff Tripician announced his retirement as chief executive officer of Charcuterie Artisans.",
+        "Charcuterie Artisans appointed Jeff Tripician as president.",
+        "Charcuterie Artisans' CEO Jeff Tripician is retiring.",
+    ],
+)
+def test_the_companys_own_leadership_news_is_kept(statement):
+    assert leader(statement) == ["company"]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Jeff Tripician, former chief executive of Charcuterie Artisans, is retiring.",
+        "Jeff Tripician previously was president of Charcuterie Artisans.",
+        "Ex-president of Charcuterie Artisans Jeff Tripician started a farm.",
+        "Jeff Tripician joined Contoso from his role as chief of Charcuterie Artisans.",
+        "A supplier of Charcuterie Artisans appointed a new chief.",
+        "Contoso, which packs for Charcuterie Artisans, appointed a new chief.",
+        "Jeff Tripician announced his retirement.",
+    ],
+)
+def test_other_peoples_leadership_news_is_still_rejected(statement):
+    assert leader(statement) == []
+
+
+def test_the_rescue_needs_the_headline_and_quote_and_is_only_for_leadership():
+    statement = "Charcuterie Artisans appointed Jeff Tripician as president."
+    assert leader(statement, title="Contoso names a new chief") == []
+    assert leader(statement, quote="Jeff Tripician is announcing his retirement today") == []
+    assert leader(statement, category="growth") == []
+
+
+RELEASE = "January 22, 2026: Northwind Foods today announced the acquisition of La Quercia."
+LISTING = "M&A: La Quercia Cured Meats (2026-01-01): undisclosed"
+
+
+def deal_date(own, others, release=RELEASE, profile=LISTING, profile_type="profile"):
+    stories = group_stories([
+        page(text=release, url="https://a.com", source_type="press_release"),
+        page(title="Data page", text=profile, url="https://app.fundz.net/x",
+             **({"source_type": profile_type} if profile_type else {})),
+    ])
+    quotes = {1: release, 2: profile}
+    candidate = e.Fact(statement="It acquired La Quercia.", category="acquisition", about="company",
+                       event_date=own, story=1, quote=release,
+                       other_dates=[e.OtherDate(story=n, date=d, quote=quotes[n]) for n, d in others])
+    [kept], _ = e.check([candidate], stories)
+    return kept["event_date"], kept["date_note"]
+
+
+@pytest.mark.parametrize("profile_type", ["profile", None])  # None: an old page without a label
+def test_a_data_pages_placeholder_does_not_beat_an_exact_date(profile_type):
+    assert deal_date("2026-01-22", [(2, "2026-01-01")], profile_type=profile_type) == ("2026-01-22", None)
+    for vaguer in ("2026-01-01", "2026-01", None):  # the release's own words give the day
+        assert deal_date(vaguer, [(2, "2026-01-01")], profile_type=profile_type) == ("2026-01-22", None)
+    assert deal_date(None, [(2, "2026-01-01")], release="Northwind Foods announced it bought La Quercia.")[0] == "2026-01-01"
+
+
+def test_the_placeholder_stays_when_the_exact_day_is_not_backed():
+    vague = "Northwind Foods announced the acquisition of La Quercia in 2026."
+    assert deal_date("2026-01-22", [(2, "2026-01-01")], release=vague)[0] == "2026-01-01"
+
+
+def test_a_genuinely_earlier_data_page_date_still_wins():
+    profile = "M&A: La Quercia Cured Meats (2025-09-01): undisclosed"
+    date, note = deal_date("2026-01-22", [(2, "2025-09-01")], profile=profile)
+    assert date == "2025-09-01" and "disagree" in note
+    assert deal_date("2026-01", [(2, "2025-09-01")], profile=profile)[0] == "2025-09-01"
+
+
+def test_a_first_of_the_month_from_a_news_page_is_not_a_placeholder():
+    assert deal_date("2026-01-22", [(2, "2026-01-01")], profile_type="news")[0] == "2026-01-01"

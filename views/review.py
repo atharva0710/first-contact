@@ -6,9 +6,9 @@ import streamlit as st
 
 from pipeline import runner, store
 from pipeline.ai import AIError
-from pipeline.draft import Email, check
+from pipeline.draft import Email, check, claim_for
 from pipeline.edits import compare
-from pipeline.judge import load_seller
+from pipeline.judge import cautions, level, load_seller
 from views.components import (badge, esc, fact_date, hook_in_use, link, show_backup_note, show_fit_warnings, show_judge,
                               show_notice, show_picture, site, source_label, when)
 
@@ -70,7 +70,7 @@ def show_earlier(run_id: int, draft: dict, facts: list[dict]) -> None:
 
 def recheck(run: dict, subject: str, text: str) -> None:
     hook = hook_in_use(run)
-    claim = hook["claim"] if hook else load_seller()["claims"][0]
+    claim = claim_for(hook, load_seller())
     body = "\n\n".join(p for p in text.split("\n\n") if not p.startswith(("Hi ", "Best,")))
     with st.spinner("Checking your version"):
         try:
@@ -160,10 +160,14 @@ with email:
 with evidence:
     if result["problems"]:
         st.error("**Fix before using**\n" + "".join(f"\n- {esc(p)}" for p in result["problems"]))
-    elif run["status"] == "low_confidence":
-        st.warning("**No strong hook was found.** This is an honest, general email. Consider skipping this prospect.")
+    if not hook:
+        can_pick = any(level(fact) != "avoid" for fact in judged["facts"])
+        advice = "You can pick a fact below, or skip this prospect." if can_pick else "Consider skipping this prospect."
+        st.warning(f"**No hook was used.** This is an honest, general email. {advice}")
     if hook:
         st.subheader("Why this hook")
+        if level(hook) == "choose" and cautions(hook):
+            st.warning("**Use with care.**" + "".join(f"\n- {esc(c)}" for c in cautions(hook)))
         st.markdown(f"{esc(hook['reason'])}\n\n> {esc(hook['quote'])}\n\n{link(hook['url'], site(hook['url']))}, "
                     f"{source_label(hook, run['company'])}. Scored {hook['score']} of 100.  \n{esc(fact_date(hook))}")
     st.subheader("Every claim in the email")

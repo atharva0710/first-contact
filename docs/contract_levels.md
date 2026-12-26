@@ -19,7 +19,7 @@ so read those with `.get()`.
 | Level | When |
 |---|---|
 | avoid | sensitive topic: category "legal", the SENSITIVE words, or the AI says "avoid" |
-| choose | any of: event more than a year old; event date unknown; score below 60; debt, cost pressure or falling profits; no seller claim; job advert not open; finance hiring with no open advert |
+| choose | any of: event more than a year old, or known only as a past year; event date unknown; score below 60; debt, cost pressure or falling profits; no seller claim; job advert not open; finance hiring with no open advert |
 | hook | everything else |
 
 "Event date unknown" means `date_basis(fact) != "event"`, except that an `event_date` of just the current year

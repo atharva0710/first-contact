@@ -72,7 +72,8 @@ def do_step(step: str, run: dict) -> dict:
             raise ResearchError("TAVILY_API_KEY is empty. Paste your key into the .env file and save it.")
         return vars(research(p, key))
     if step == "identify":
-        return identify(p, done["research"]["pages"])
+        # Job adverts say nothing about who the person is.
+        return identify(p, [page for page in done["research"]["pages"] if not page.get("job")])
     if step == "extract":
         found = Research(**done["research"])
         recovered = recover(found, p, done["identify"]["other_names"])
@@ -100,6 +101,8 @@ def record_step(run_id: int, step: str, make: Callable[[], dict]) -> str | None:
     except Exception as error:
         logging.exception("Step %s failed in run %s", step, run_id)
         return f"Unexpected problem in this step: {type(error).__name__}"
+    if skipped := ai.models_skipped():  # so the screen can say why a backup model was used
+        output = {**output, "skipped_models": skipped}
     used = cache.counts - before
     reused = bool(used) and not any(name.endswith("new") for name in used)
     store.save_step(run_id, step, output, time.time() - started, reused, ai.models_used())

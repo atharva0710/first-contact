@@ -1,7 +1,8 @@
 """Steps 2 and 3 of the pipeline: find public pages about a prospect.
 
 Six searches per prospect, one Tavily credit each, then the full text of the five most useful pages
-for one more credit. No AI is used here.
+for one more credit. Then open finance roles are read from the company's free job feed, if it has one.
+No AI is used here.
 Obvious noise is dropped with a reason, so the rep can see what was ignored and why.
 """
 
@@ -177,9 +178,9 @@ def drop_reason(
         if not any(mentions(name, title) for name in possible):
             return "company is not in the headline"
 
-    # Regional copies of one page share a site and title. Job adverts in old saved runs can too, but
-    # may be separate roles.
-    if "finance_jobs" not in page["found_by"]:
+    # Regional copies of one page share a site and title. Job adverts can too, but may be separate
+    # roles. Old saved runs mark them only by the search that found them.
+    if "job" not in page and "finance_jobs" not in page["found_by"]:
         site = ".".join(urlsplit(page["url"]).netloc.split(".")[-2:])
         key = (site, title.casefold())
         if key in seen_titles:
@@ -225,7 +226,7 @@ def research(p: Prospect, api_key: str) -> Research:
 
     seen_titles: set = set()
     for page in pages.values():
-        page["source_type"] = source_type(page["url"], p.company)
+        page["source_type"] = source_type(page["url"], p.company, title=page["title"])
         page["read_in_full"] = False
         reason = drop_reason(page, p, seen_titles)
         if reason:
@@ -233,8 +234,26 @@ def research(p: Prospect, api_key: str) -> Research:
         else:
             outcome.pages.append(page)
 
+    adverts = job_adverts(outcome, p)
     read_in_full(outcome, p, api_key)
+    outcome.pages += adverts  # added last, so they are never sent to Tavily to be read
     return outcome
+
+
+def job_adverts(found: Research, p: Prospect) -> list[dict]:
+    """Open finance roles from the job feed. A feed that fails is reported and research carries on."""
+    from pipeline.jobs import finance_jobs  # imported here because jobs.py imports this file
+
+    try:
+        adverts = finance_jobs(p, found.pages)
+    except ResearchError as error:
+        found.failed["job_board"] = str(error)
+        return []
+    # The feed's copy is better than a search result for the same advert.
+    urls = {page["url"] for page in adverts}
+    found.pages = [page for page in found.pages if page["url"].rstrip("/") not in urls]
+    found.dropped = [page for page in found.dropped if page["url"].rstrip("/") not in urls]
+    return adverts
 
 
 def usefulness(page: dict, p: Prospect) -> tuple[int, str]:
@@ -330,7 +349,7 @@ def recover(found: Research, p: Prospect, other_names: list[dict]) -> list[dict]
     The other names also show which addresses are the company's own, so every page is labelled again.
     """
     for page in found.pages + found.dropped:
-        page["source_type"] = source_type(page["url"], p.company, other_names)
+        page["source_type"] = source_type(page["url"], p.company, other_names, page["title"])
     seen_titles: set = set()
     for page in found.pages:
         drop_reason(page, p, seen_titles, other_names)  # remember titles already kept
@@ -351,7 +370,7 @@ def refilter(saved: dict, p: Prospect) -> Research:
     found, seen = Research(failed=saved.get("failed") or {}), set()
     for page in saved["pages"] + saved["dropped"]:
         page = {key: value for key, value in page.items() if key not in ("dropped", "mentions")}
-        page.setdefault("source_type", source_type(page["url"], p.company))
+        page.setdefault("source_type", source_type(page["url"], p.company, title=page["title"]))
         page.setdefault("read_in_full", False)
         reason = drop_reason(page, p, seen)
         if reason:

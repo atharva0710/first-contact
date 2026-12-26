@@ -22,7 +22,8 @@ with st.form("prospect", border=False):
     company = company.text_input("Company", max_chars=80, placeholder="Lakeland Fire + Safety")
     role = role.text_input("Role", max_chars=80, placeholder="CFO")
     fresh = st.checkbox("Ignore saved responses", help=f"Asks every service again. Uses about {TAVILY_CREDITS} Tavily credits "
-                        "(searching and reading pages) and 3 careful Gemini requests. Each careful model allows about 20 a day.")
+                        "(searching and reading pages) and 3 careful Gemini requests. A request that times out also counts, "
+                        "and another model is then asked. Each careful model allows about 20 a day.")
     submitted = st.form_submit_button("Start research", type="primary")
 
 if submitted:
@@ -41,7 +42,8 @@ run_id = st.session_state.get("run_id") or runner.active().get("run_id")
 if run_id is None:
     st.markdown(
         "The process finds public news about them, picks the one fact most worth mentioning, and drafts "
-        "a short email for you to review. A new prospect takes about two minutes."
+        "a short email for you to review. A new prospect usually takes two to eight minutes, depending on "
+        "how quickly Gemini answers."
     )
     st.stop()
 

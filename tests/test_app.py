@@ -284,7 +284,8 @@ def test_steps_done_by_a_backup_model_are_labelled():
     app = open_page("new_run.py", run_id=run_id)
     assert any("Gemini 3.8 Flash as backup" in e.label for e in app.expander)
     for name in ("review.py", "new_run.py"):
-        assert any("Gemini 3.8 Flash did part of this run" in i.value for i in open_page(name, run_id=run_id).info)
+        assert any("Gemini 3.8 Flash did part of this run" in i.value and "reason was not recorded" in i.value
+                   and "daily limit" not in i.value for i in open_page(name, run_id=run_id).info)
 
 
 def test_history_made_before_models_were_recorded_still_opens(tmp_path):
@@ -320,3 +321,62 @@ def test_a_double_click_cannot_decide_the_next_draft():
     assert not any(b.label in ("Weak hook", "Approve") for b in app.button)
     button(app, "Review the next draft (1 waiting)").click().run()
     assert button(app, "Approve")
+
+
+def test_a_timeout_is_named_as_the_reason_for_a_backup():
+    run_id = add()
+    output = {**store.get(run_id)["steps"]["judge"]["output"],
+              "skipped_models": [{"model": "gemini-helium", "why": "timed_out"}]}
+    store.save_step(run_id, "judge", output, 2.0, models=["gemini-3.6-flash"])
+    note = open_page("review.py").info[0].value
+    assert "Gemini Helium did not answer within 2 minutes, so Gemini 3.6 Flash did this step" in note
+    assert "limit" not in note
+
+
+def buttons(app):
+    return sum(b.label == "Use this hook" for b in app.button)
+
+
+def test_with_no_automatic_hook_the_rep_can_still_pick_a_fact(monkeypatch):
+    run_id = add("low_confidence")
+    careful = {**FACT, "id": 2, "use": "choose", "cautions": ["It has no clear link to what Zamp sells."],
+               "claim": None, "statement": "It opened a plant."}
+    never = {**FACT, "id": 3, "use": "avoid", "cautions": ["Never because."], "claim": None}
+    judged = {**store.get(run_id)["steps"]["judge"]["output"], "facts": [careful, never], "best_hook": None}
+    store.save_step(run_id, "judge", judged)
+    store.save_step(run_id, "draft", {**DRAFT, "status": "low_confidence", "hook": None})
+    redraft_now(monkeypatch)
+    app = open_page("review.py")
+    assert buttons(app) == 1
+    assert any("pick a fact below" in w.value for w in app.warning)
+    assert "no clear link to what Zamp sells" in texts(app)
+    assert not any("no clear link" in m.value for e in app.expander for m in e.markdown)  # beside the button
+    button(app, "Use this hook").click().run()
+    assert not app.exception and app.text_input[0].value == "Plant"
+    assert any("Use with care" in w.value and "no clear link" in w.value for w in app.warning)
+    assert buttons(app) == 0  # the only usable fact is now in use
+
+
+def test_a_run_saved_before_the_three_levels_opens_with_buttons():
+    run_id = add()
+    old = {**FACT, "id": 2, "use": "background", "limited_by": ["describes a problem or pressure"], "claim": None}
+    never = {**FACT, "id": 3, "use": "avoid", "limited_by": ["sensitive topic"]}
+    store.save_step(run_id, "judge", {**store.get(run_id)["steps"]["judge"]["output"], "facts": [FACT, old, never]})
+    app = open_page("review.py")
+    assert buttons(app) == 1 and "describes a problem or pressure" in texts(app)
+    open_page("dashboard.py")
+    assert open_page("new_run.py", run_id=run_id)
+
+
+def test_job_board_roles_and_failures_are_shown():
+    run_id = add()
+    research = store.get(run_id)["steps"]["research"]["output"]
+    research["pages"].append({"title": "Controller", "url": "https://jobs.lever.co/northwind/1", "found_by": ["job_board"],
+                              "source_type": "job_board", "job": {"status": "open", "reason": "listed", "posted": None}})
+    research["failed"] = {"job_board": "Lever did not answer"}
+    store.save_step(run_id, "research", research)
+    app = open_page("new_run.py", run_id=run_id)
+    label = next(e.label for e in app.expander if "pages kept" in e.label)
+    assert "1 open finance role" in label and "job board could not be read" in label and "searches failed" not in label
+    assert any("open roles may be missing" in w.value for w in app.warning)
+    assert sources.LABELS["job_board"] in texts(app)

@@ -8,8 +8,8 @@ from datetime import datetime
 import streamlit as st
 
 from pipeline import clock, runner, sources, store
-from pipeline.ai import CAREFUL_MODELS
-from pipeline.judge import date_basis
+from pipeline.ai import CAREFUL_MODELS, WHY_SKIPPED
+from pipeline.judge import cautions, date_basis, level, written_date
 
 STATUS = {  # label, colour, icon
     "running": ("Running", "blue", "progress_activity"),
@@ -22,10 +22,10 @@ STATUS = {  # label, colour, icon
     "failed": ("Failed", "red", "error"),
     "interrupted": ("Interrupted", "orange", "pause_circle"),
 }
-USES = {
-    "hook": ("Hook", "green", "Can be mentioned in the email"),
-    "background": ("Background", "orange", "Shapes the angle, never mentioned"),
-    "avoid": ("Avoid", "red", "A warning for you only"),
+LEVELS = {
+    "hook": ("Used automatically", "green", "Strong enough for the email to use on its own"),
+    "choose": ("Your choice, with care", "orange", "Used only if you pick it, so read the caution first"),
+    "avoid": ("Never used", "red", "Shown only so you know about it"),
 }
 RATINGS = {"source": "Strength of source"}  # other ratings are labelled with their own name
 
@@ -66,9 +66,7 @@ def fact_date(fact: dict) -> str:
     """When it happened, or plainly that we don't know."""
     basis = date_basis(fact)
     if basis == "event":
-        parts = fact["event_date"].split("-")
-        shape, out = {1: ("%Y", "%Y"), 2: ("%Y-%m", "%b %Y"), 3: ("%Y-%m-%d", "%-d %b %Y")}[len(parts)]
-        text = f"Happened {datetime.strptime(fact['event_date'], shape).strftime(out)}"
+        text = f"Happened {written_date(fact['event_date'])}"
     elif basis == "published":
         year = fact.get("event_date") or ""
         known = f"Happened in {year}, exact date unknown" if year == str(clock.today().year) else "Event date unknown"
@@ -91,15 +89,26 @@ def model_name(model: str) -> str:
     return model.replace("-", " ").title()
 
 
-def backups_used(run: dict) -> list[str]:
-    return [m for m in CAREFUL_MODELS[1:] if any(m in s["models"] for s in run["steps"].values())]
-
-
 def show_backup_note(run: dict) -> None:
-    if names := backups_used(run):
-        st.info(f"{' and '.join(model_name(m) for m in names)} did part of this run because "
-                f"{model_name(CAREFUL_MODELS[0])} was at its daily limit or overloaded. "
-                "We haven't compared their results, so check the evidence closely.", icon=":material/swap_horiz:")
+    """Which steps a backup model did, and why the models before it did not."""
+    lines, used = [], []
+    for step, title in runner.STEPS.items():
+        saved = run["steps"].get(step)
+        backups = [m for m in CAREFUL_MODELS[1:] if saved and m in saved["models"]]
+        if not backups:
+            continue
+        used += backups
+        names = " and ".join(model_name(m) for m in backups)
+        skipped = saved["output"].get("skipped_models", [])
+        if skipped:
+            why = ", and ".join(f"{model_name(x['model'])} {WHY_SKIPPED[x['why']]}" for x in skipped)
+            lines.append(f"- {title}: {why}, so {names} did this step.")
+        else:  # runs saved before the reason was kept
+            lines.append(f"- {title}: {names} did this step. The reason was not recorded.")
+    if lines:
+        names = " and ".join(model_name(m) for m in dict.fromkeys(used))
+        st.info(f"{names} did part of this run. We haven't compared the models' results, so check the "
+                "evidence closely.\n\n" + "\n".join(lines), icon=":material/swap_horiz:")
 
 
 def hook_in_use(run: dict) -> dict | None:
@@ -124,8 +133,12 @@ def step_summary(step: str, out: dict) -> str:
         text = f"{len(out['pages'])} pages kept, {len(out['dropped'])} dropped"
         if full := sum(bool(page.get("read_in_full")) for page in out["pages"]):
             text += f", {full} read in full"
-        if searches := [name for name in out["failed"] if name != "full_text"]:
+        if roles := sum((page.get("job") or {}).get("status") == "open" for page in out["pages"]):
+            text += f", {roles} open finance role{'s' if roles > 1 else ''}"
+        if searches := [name for name in out["failed"] if name not in ("full_text", "job_board")]:
             text += f", {len(searches)} of 6 searches failed"
+        if "job_board" in out["failed"]:
+            text += ", job board could not be read"
         return text + (", full pages could not be read" if "full_text" in out["failed"] else "")
     if step == "identify":
         return out["message"]
@@ -133,7 +146,7 @@ def step_summary(step: str, out: dict) -> str:
         return f"{len(out['facts'])} facts with checked quotes, {len(out['rejected'])} rejected"
     if step == "judge":
         hook = next((f for f in out["facts"] if f["id"] == out["best_hook"]), None)
-        text = f"Best hook scored {hook['score']}" if hook else "No hook was strong enough"
+        text = f"Best hook scored {hook['score']}" if hook else "No fact could be used automatically"
         return text + (", with a fit warning" if out.get("fit_warnings") else "")
     tries = len(out["attempts"])
     if out["problems"]:
@@ -145,7 +158,8 @@ def step_summary(step: str, out: dict) -> str:
 def with_known_names(out: dict, run: dict) -> dict:
     """Label the pages again with the company's other names, which were learned after the research."""
     names = run["steps"].get("identify", {}).get("output", {}).get("other_names", [])
-    return {**out, **{part: [{**page, "source_type": sources.source_type(page["url"], run["company"], names)}
+    return {**out, **{part: [{**page, "source_type": sources.source_type(page["url"], run["company"], names,
+                                                                        title=page.get("title", ""))}
                              for page in out[part]] for part in ("pages", "dropped")}}
 
 
@@ -153,6 +167,8 @@ def show_research(out: dict, company: str) -> None:
     for name, problem in out["failed"].items():
         if name == "full_text":
             st.warning(f"Reading whole pages failed, so only extracts were used. {esc(problem)}")
+        elif name == "job_board":
+            st.warning(f"The job board could not be read, so open roles may be missing. {esc(problem)}")
         else:
             st.warning(f"The {name.replace('_', ' ')} search failed, so results are incomplete. {esc(problem)}")
     adverts = [p for p in out["pages"] if p.get("job")]
@@ -196,9 +212,9 @@ def show_extract(out: dict, company: str) -> None:
 def show_judge(out: dict, company: str, in_use: int | None = None, use_hook: Callable | None = None,
                busy: bool = False) -> None:
     """The judged facts. in_use marks the draft's hook; use_hook adds a button to switch to another."""
-    for column, use in zip(st.columns(3), USES):
-        label, colour, meaning = USES[use]
-        facts = [f for f in out["facts"] if f["use"] == use]
+    for column, use in zip(st.columns(3), LEVELS):
+        label, colour, meaning = LEVELS[use]
+        facts = [f for f in out["facts"] if level(f) == use]
         with column:
             st.badge(f"{label}, {len(facts)}", color=colour)
             st.caption(meaning)
@@ -207,14 +223,17 @@ def show_judge(out: dict, company: str, in_use: int | None = None, use_hook: Cal
                     st.badge("Used in this draft", color="blue", icon=":material/mail:")
                 with st.expander(f"**{fact['score']}** {esc(fact['statement'])}"):
                     st.markdown(esc(fact["reason"]))
-                    if fact["limited_by"]:
-                        st.markdown("Rules applied: " + esc("; ".join(fact["limited_by"])))
+                    if use == "avoid" and cautions(fact):
+                        st.markdown("Why it is never used: " + esc(" ".join(cautions(fact))))
                     for name, rating in fact["ratings"].items():
                         label = RATINGS.get(name, name.replace("_", " ").capitalize())
                         st.progress(rating / 5, f"{label}, {rating} of 5")
                     st.markdown(f"> {esc(fact['quote'])}\n\n{link(fact['url'], site(fact['url']))}, "
                                 f"{source_label(fact, company)}  \n{esc(fact_date(fact))}")
-                if use_hook and use == "hook" and fact["id"] != in_use:
+                if use == "choose":
+                    for caution in cautions(fact):
+                        st.markdown(f":orange[:material/warning:] {esc(caution)}")
+                if use_hook and use != "avoid" and fact["id"] != in_use:
                     st.button("Use this hook", key=f"hook{fact['id']}", on_click=use_hook, args=(fact["id"],),
                               disabled=busy)
 

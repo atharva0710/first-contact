@@ -1,5 +1,6 @@
 import pytest
 
+from pipeline import jobs
 from pipeline import research as r
 
 PRIYA = r.Prospect("Priya Shah", "Northwind Foods", "VP Finance")
@@ -12,6 +13,12 @@ class FakeResponse:
 
     def json(self):
         return {"results": self._results}
+
+
+@pytest.fixture(autouse=True)
+def no_adverts(monkeypatch):
+    """The job feeds are tested in test_jobs.py."""
+    monkeypatch.setattr(jobs, "finance_jobs", lambda *_: [])
 
 
 @pytest.fixture
@@ -304,3 +311,48 @@ def test_removed_lines_leave_a_gap_and_speakers_are_kept():
         "We expect the new system to go live in June.\n[...]\nSam Lee, Contoso\n"
         "We are closing three of our plants this year."
     )
+
+
+ADVERT = {
+    "url": "https://boards.greenhouse.io/northwindfoods/jobs/1", "title": "AP Clerk - job advert at Northwind Foods",
+    "text": "Northwind Foods job advert: AP Clerk.", "published": None, "found_by": ["job_board"],
+    "source_type": "job_board", "read_in_full": False, "job": {"status": "open", "reason": "r", "posted": None},
+}
+
+
+def test_adverts_are_added_but_never_sent_to_be_read(monkeypatch, replies):
+    _, calls = replies
+    one_page(monkeypatch, ADVERT["url"] + "/")  # the search found the same advert
+    monkeypatch.setattr(jobs, "finance_jobs", lambda *_: [dict(ADVERT)])
+    found = r.research(PRIYA, "key")
+    assert found.pages == [ADVERT] and calls == [] and found.failed == {}
+
+
+def test_a_failed_job_feed_does_not_stop_the_research(monkeypatch, no_full_text):
+    def fail(*_):
+        raise r.ResearchError("Could not read a job board.")
+
+    one_page(monkeypatch)
+    monkeypatch.setattr(jobs, "finance_jobs", fail)
+    found = r.research(PRIYA, "key")
+    assert len(found.pages) == 1 and found.failed["job_board"] == "Could not read a job board."
+
+
+def test_two_adverts_with_one_title_survive_refilter_and_recover():
+    adverts = [dict(ADVERT), {**ADVERT, "url": ADVERT["url"][:-1] + "2"}]
+    found = r.refilter({"pages": adverts, "dropped": []}, PRIYA)
+    r.recover(found, PRIYA, [])
+    assert [(x["source_type"], x["job"]["status"]) for x in found.pages] == [("job_board", "open")] * 2
+
+
+def test_the_short_web_address_is_recognised_from_the_page_title(monkeypatch, no_full_text):
+    who = r.Prospect("Sergey Pashyan", "Charcuterie Artisans", "CFO")
+    url = "https://charcuterie.com/italian-style-charcuterie-maker-acquires-la-quercia"
+    title = "Italian-Style Charcuterie Maker Acquires La Quercia - Charcuterie Artisans"
+    monkeypatch.setattr(r, "search", lambda *_: [{"url": url, "title": title, "content": "News"}])
+    found = r.research(who, "key")
+    assert found.pages[0]["source_type"] == "company"
+    r.recover(found, who, [])
+    assert found.pages[0]["source_type"] == "company"
+    old = {k: v for k, v in found.pages[0].items() if k != "source_type"}
+    assert r.refilter({"pages": [old], "dropped": []}, who).pages[0]["source_type"] == "company"

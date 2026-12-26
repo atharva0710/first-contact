@@ -10,8 +10,9 @@ from pydantic import BaseModel, Field
 
 from pipeline import clock
 from pipeline.ai import ask
-from pipeline.names import simplify
+from pipeline.names import mentions, short_company, simplify
 from pipeline.research import Prospect
+from pipeline.sources import source_type
 from pipeline.stories import as_text, find_quote, group_stories
 
 INSTRUCTIONS = """You extract facts about a sales prospect and their company from web pages.
@@ -23,14 +24,16 @@ INSTRUCTIONS = """You extract facts about a sales prospect and their company fro
 - Skip share-price moves, analyst opinions, product marketing, and general company descriptions.
 - State only what the quote itself supports. Do not explain, predict or infer.
 - Write numbers exactly as the quote does. Every number in the statement must be in the quote.
-- about: "person" for the prospect, "company" for their company, "other" for anyone else. A supplier,
-  customer or partner of the company is "other".
+- about: "person" for the prospect, "company" for their company, "other" for anyone else. The
+  company's own leaders and owners count as "company": its CEO retiring is a "company" fact. A
+  supplier, customer or partner of the company is "other".
 - event_date: when it happened, only if the page says so. Otherwise null. The date a page was published
   is not the date of the event.
 - other_dates: if a different story gives a date for this same event (the same deal or appointment, not
   just a similar one), give its story number, that date, and an exact quote that contains the date.
   Otherwise return an empty list.
-- A job advert shows only that a role was advertised. Never say the company is hiring now.
+- A job advert shows only that a role was advertised. If its story says "Job advert status: open",
+  you may say the company is advertising that role. Otherwise never say the company is hiring now.
 - Return at most 20 facts, the most useful first. If there are few real facts, return few."""
 
 Category = Literal[
@@ -63,6 +66,11 @@ DATE = re.compile(
     re.IGNORECASE,
 )
 FISCAL = re.compile(r"\b(?:fiscal(?: year)?|FY) ?(?:19|20)\d\d", re.IGNORECASE)
+# A leadership statement with these is about a past role, another firm or a business contact.
+NOT_OUR_LEADER = re.compile(
+    r"\b(former(ly)?|previous(ly)?|ex|left|moved|moves|join\w*|suppli\w+|vendors?|customers?|clients?"
+    r"|partners?|distributor)\b"
+)
 
 
 class OtherDate(BaseModel):
@@ -109,11 +117,44 @@ def story_text(story: dict) -> str:
     return " ".join(f"{x['title']} {x['text']}" for x in story["pages"])
 
 
+def is_profile(page: dict) -> bool:
+    return (page.get("source_type") or source_type(page["url"], "")) == "profile"
+
+
+def drop_placeholders(
+    fact: Fact, story: dict, own: str | None, others: list[tuple[str, dict]]
+) -> set[str]:
+    """The claimed dates, without a data page's placeholder such as "2026-01-01".
+
+    Data pages write the 1st of a month (or 1 January) when they know only the month (or year). Such a
+    date goes only if another kind of source gives an exact day in that period, such as the date in a
+    press release's own words.
+    """
+    quoted_on = find_quote(fact.quote, story)
+    claimed = others + ([(own, quoted_on)] if own else [])
+    dates = {date for date, _ in claimed}
+    placeholders = {date for date, page in claimed if date.endswith("-01") and len(date) == 10 and is_profile(page)}
+    # What other kinds of source say. The AI's own date counts only if its day is written in the story.
+    backed = {date for date, page in others if not is_profile(page)}
+    text = " ".join([fact.quote] + [f"{x['title']} {x['text']}" for x in story["pages"] if not is_profile(x)])
+    if own in dates_in(text):
+        backed.add(own)
+    quoted = set() if is_profile(quoted_on) else {date for date in dates_in(fact.quote) if len(date) == 10}
+    backed |= quoted
+    for placeholder in placeholders - backed:
+        period = placeholder[:4] if placeholder.endswith("-01-01") else placeholder[:7]
+        if any(len(date) == 10 and date != placeholder and date.startswith(period) for date in backed):
+            dates.discard(placeholder)
+            dates |= {date for date in quoted if date.startswith(period)}
+    return dates
+
+
 def event_date(fact: Fact, stories: dict[int, dict]) -> tuple[str | None, str | None]:
     """Return (the date to use, a note for the rep or None).
 
     The AI's own date needs its year in the story. A date from another story needs a real quote with the
-    date in it. If the sources disagree, the earliest wins, so old news can't look new.
+    date in it. If the sources disagree, the earliest wins, so old news can't look new. A data page's
+    placeholder is the one exception.
     """
     story = stories[fact.story]
     own = fact.event_date
@@ -132,18 +173,34 @@ def event_date(fact: Fact, stories: dict[int, dict]) -> tuple[str | None, str | 
         # This story already reported the event, so it can't have happened after the story came out.
         if story["published"] and other.date > story["published"][: len(other.date)]:
             continue
-        others.append(other.date)
+        others.append((other.date, page))
     if not others:
         return own, None
-    dates = set(others) | ({own} if own else set())
+    dates = drop_placeholders(fact, story, own, others)
     # "2025" does not disagree with "2025-09-01": drop a date that a more exact one already covers.
     exact = sorted(d for d in dates if not any(o != d and o.startswith(d) for o in dates))
     chosen = exact[0]
-    if chosen == own and len(exact) == 1:
-        return own, None
+    if len(exact) == 1 and (chosen == own or chosen in dates_in(fact.quote)):
+        return chosen, None
     if len(exact) > 1:
         return chosen, f"Sources disagree on the date ({' and '.join(exact)}), so the earliest, {chosen}, is used."
     return chosen, f"The date {chosen} comes from another source."
+
+
+def is_own_leader(fact: Fact, story: dict, company: str) -> bool:
+    """True for leadership news about the company itself that the AI marked "other".
+
+    The statement, quote and headline must all name the company, and the statement must tie the role
+    to it: "chief executive of Acme", or a sentence that starts "Acme appointed".
+    """
+    name = short_company(company)
+    if fact.category != "leadership" or not all(
+        mentions(name, text) for text in (fact.statement, fact.quote, story["title"])
+    ):
+        return False
+    statement, name = simplify(fact.statement), re.escape(simplify(name))
+    tied = rf"\b(of|at) {name}\b|^{name} (s )?(ceo|cfo|chief|president|founder|owner|chair\w*|appoint\w*|named|names|brought|announc\w*|hired|hires|promot\w*)\b"
+    return bool(re.search(tied, statement)) and not NOT_OUR_LEADER.search(statement)
 
 
 def problem_with(fact: Fact, story: dict | None, page: dict | None) -> str | None:
@@ -162,12 +219,14 @@ def problem_with(fact: Fact, story: dict | None, page: dict | None) -> str | Non
     return None
 
 
-def check(facts: list[Fact], stories: list[dict]) -> tuple[list[dict], list[dict]]:
+def check(facts: list[Fact], stories: list[dict], company: str | None = None) -> tuple[list[dict], list[dict]]:
     by_id = {story["id"]: story for story in stories}
     kept, rejected, seen = [], [], set()
     for fact in facts:
         story = by_id.get(fact.story)
         page = find_quote(fact.quote, story) if story else None
+        if company and page and fact.about == "other" and is_own_leader(fact, story, company):
+            fact = fact.model_copy(update={"about": "company"})
         reason = problem_with(fact, story, page)
         if not reason and simplify(fact.statement) in seen:
             reason = "repeated fact"
@@ -175,7 +234,9 @@ def check(facts: list[Fact], stories: list[dict]) -> tuple[list[dict], list[dict
             rejected.append({**fact.model_dump(), "rejected": reason})
             continue
         seen.add(simplify(fact.statement))
-        date, note = event_date(fact, by_id)
+        job = page.get("job")
+        # For an advert the job feed knows the dates, so the AI's are not used.
+        date, note = (job.get("posted"), None) if job else event_date(fact, by_id)
         kept.append(
             {
                 "id": len(kept) + 1,
@@ -186,7 +247,7 @@ def check(facts: list[Fact], stories: list[dict]) -> tuple[list[dict], list[dict
                 "published": story["published"],
                 "url": page["url"],
                 "copies": len(story["pages"]),
-                "job_status": story["job"]["status"] if story["job"] else None,
+                "job_status": job["status"] if job else None,
             }
         )
     return kept, rejected
@@ -201,4 +262,4 @@ def extract(p: Prospect, pages: list[dict], who: str | None = None) -> tuple[lis
     )
     if who:  # the rep picked one of several people with this name
         content = f"Only this person is the prospect: {who}\nAnyone else with the name is \"other\".\n{content}"
-    return check(ask(INSTRUCTIONS, content, Facts).facts, stories)
+    return check(ask(INSTRUCTIONS, content, Facts).facts, stories, p.company)

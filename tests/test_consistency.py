@@ -11,16 +11,16 @@ def fact(number, use, score, url="u", quote=None):
 
 def test_changes_between_repeats_are_counted():
     results = [
-        {"best_hook": 1, "facts": [fact(1, "hook", 88), fact(2, "background", 40)]},
-        {"best_hook": 1, "facts": [fact(1, "hook", 80), fact(2, "background", 40)]},
-        {"best_hook": None, "facts": [fact(1, "background", 55), fact(2, "background", 45)]},
+        {"best_hook": 1, "facts": [fact(1, "hook", 88), fact(2, "choose", 40)]},
+        {"best_hook": 1, "facts": [fact(1, "hook", 80), fact(2, "choose", 40)]},
+        {"best_hook": None, "facts": [fact(1, "choose", 55), fact(2, "choose", 45)]},
     ]
     found = m.compare(results)
     assert (found["same_hook"], found["top_hook"], found["found_in_all"], found["never_changed"]) == (2, "Fact 1", 2, 1)
     assert [x["fact"]["id"] for x in found["flipped"]] == [1]
     text = m.report(found)
-    assert "Same hook in 2 of 3" in text and "hook 2 time(s), background 1 time(s)" in text
-    assert "HHB" in text and "55-88" in text
+    assert "Same hook in 2 of 3" in text and "hook 2 time(s), choose 1 time(s)" in text
+    assert "HHC" in text and "55-88" in text
 
 
 def test_facts_from_new_extractions_match_on_page_and_quote():
@@ -28,11 +28,11 @@ def test_facts_from_new_extractions_match_on_page_and_quote():
     results = [
         {"best_hook": 1, "facts": [fact(1, "hook", 80, quote=quote)]},
         {"best_hook": 7, "facts": [fact(7, "hook", 70, quote="bought two smaller firms"),
-                                   fact(8, "background", 10, url="other", quote=quote)]},
+                                   fact(8, "choose", 10, url="other", quote=quote)]},
     ]
     found = m.compare(results, m.same_evidence)
     assert (len(found["facts"]), found["found_in_all"], found["same_hook"]) == (2, 1, 2)
-    assert "HH" in m.report(found) and "-B" in m.report(found)
+    assert "HH" in m.report(found) and "-C" in m.report(found)
 
 
 @pytest.fixture

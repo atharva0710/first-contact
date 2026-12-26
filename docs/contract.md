@@ -1,5 +1,7 @@
 # Shared contract
 
+`contract_levels.md` is newer and replaces the parts here about `use`, `limited_by` and `hook_id`.
+
 The names and data fields that the parts of the pipeline agree on. Everything is a plain dict unless
 stated. **Old saved runs lack every field marked (new)**, so read them with `.get()` and a sensible default.
 

@@ -22,30 +22,47 @@ def judgment(fact=1, use="hook", rating=5, **extra):
 
 
 @pytest.mark.parametrize(
-    "given, judged, use, rule",
+    "given, judged, use, caution",
     [
-        (fact(), judgment(), "hook", None),
-        (fact(), judgment(use="background"), "background", None),
+        (fact(event_date="2026-11-20"), judgment(), "hook", None),
+        # The AI's "background" and its pressure mark no longer lower a fact on their own.
+        (fact(event_date="2026-11-20"), judgment(use="background"), "hook", None),
+        (fact(event_date="2026-11-20"), judgment(is_pressure=True), "hook", None),
+        (fact(event_date="2026-11-20", category="results"), judgment(), "hook", None),
+        (fact(event_date="2026-11-20", category="results"), judgment(is_pressure=True), "choose", "falling profits"),
+        (fact(event_date="2026-11-20", category="debt"), judgment(), "choose", "Debt"),
+        (fact(event_date="2026-11-20", category="cost_or_margin_pressure"), judgment(), "choose", "Cost or margin"),
         (fact(statement="It paid severance of $5 million."), judgment(), "avoid", "sensitive"),
         (fact(category="legal"), judgment(), "avoid", "sensitive"),
-        (fact(category="cost_or_margin_pressure"), judgment(), "background", "pressure"),
-        (fact(category="own_words"), judgment(is_pressure=True), "background", "pressure"),
-        (fact(job_status="closed"), judgment(), "background", "advert is closed"),
-        (fact(job_status="unknown"), judgment(), "background", "advert is unknown"),
-        (fact(job_status="open"), judgment(), "hook", None),
-        (fact(published=None), judgment(), "background", "no reliable date"),
-        (fact(event_date="2025-01"), judgment(), "background", "year old"),
-        (fact(), judgment(rating=2), "background", "below 60"),
-        (fact(), judgment(best_claim=None), "background", "anything we sell"),
-        (fact(event_date="2025"), judgment(), "hook", None),  # could be as recent as December 2025
-        (fact(event_date="2024"), judgment(), "background", "year old"),
         (fact(statement="It faces a lawsuit."), judgment(use="background"), "avoid", "sensitive"),
+        (fact(event_date="2026-11-20"), judgment(use="avoid"), "avoid", "AI flagged"),
+        (fact(event_date="2026-11-20", job_status="closed"), judgment(), "choose", "advert is closed"),
+        (fact(event_date="2026-11-20", job_status="unknown"), judgment(), "choose", "couldn't confirm"),
+        (fact(event_date="2026-11-20", job_status="open", category="finance_hiring"), judgment(), "hook", None),
+        (fact(event_date="2026-11-20", category="finance_hiring"), judgment(), "choose", "still hiring"),
+        (fact(event_date="2025"), judgment(), "choose", "may be more than a year old"),
+        (fact(event_date="2026"), judgment(), "hook", None),
+        (fact(), judgment(), "choose", "only that an article appeared on 20 Nov 2026"),
+        (fact(published=None), judgment(), "choose", "don't know when this happened."),
+        (fact(event_date="2025-09"), judgment(), "choose", "more than a year ago (Sep 2025)"),
+        (fact(event_date="2024"), judgment(), "choose", "more than a year ago (2024)"),
+        (fact(event_date="2026"), judgment(), "hook", None),  # "this year" counts as known
+        (fact(event_date="2026-11-20"), judgment(rating=2), "choose", "below the 60"),
+        (fact(event_date="2026-11-20"), judgment(best_claim=None), "choose", "no clear link to what Zamp sells"),
     ],
 )
-def test_rules_only_make_the_use_stricter(given, judged, use, rule):
+def test_levels(given, judged, use, caution):
     result = j.judge_fact(given, judged, CLAIMS, TODAY)
     assert result["use"] == use
-    assert rule is None or any(rule in why for why in result["limited_by"])
+    assert result["cautions"] == [] if caution is None else any(caution in why for why in result["cautions"])
+    if use == "avoid":
+        assert len(result["cautions"]) == 1
+
+
+def test_old_saved_facts_are_read_with_the_new_words():
+    old = {"use": "background", "limited_by": ["describes a problem or pressure"]}
+    assert j.level(old) == "choose" and j.cautions(old) == old["limited_by"]
+    assert j.level({"use": "hook"}) == "hook" and j.cautions({"use": "hook"}) == []
 
 
 def test_score_uses_the_agreed_weights():
@@ -86,7 +103,7 @@ def answer(**parts):
         ("happening", "The company is growing.", [1, 99], "not linked"),
         ("pressure", "Finance may have more invoices to process.", [1], None),
         ("pressure", "Finance has more invoices to process.", [1], "as if it were a fact"),
-        ("why_this_person", "They could want fewer manual checks.", [2], "Avoid"),
+        ("why_this_person", "They could want fewer manual checks.", [2], "never used"),
     ],
 )
 def test_company_picture_checks(part, text, based_on, removed):
@@ -101,9 +118,11 @@ def test_company_picture_checks(part, text, based_on, removed):
 def test_best_hook_order_and_a_fact_the_ai_skipped(monkeypatch):
     reply = answer(judgments=[judgment(1, rating=4), judgment(2, rating=5)])
     monkeypatch.setattr(j, "ask", lambda *_: reply)
-    result = j.judge(Prospect("Priya Shah", "Northwind Foods", "CFO"), "CFO", [fact(1), fact(2), fact(3)], TODAY)
+    facts = [fact(n, event_date="2026-11-20") for n in (1, 2, 3)]
+    result = j.judge(Prospect("Priya Shah", "Northwind Foods", "CFO"), "CFO", facts, TODAY)
     assert result["best_hook"] == 2
-    assert [f["use"] for f in result["facts"]] == ["hook", "hook", "background"]
+    assert [f["use"] for f in result["facts"]] == ["hook", "hook", "choose"]
+    assert "did not rate" in result["facts"][2]["cautions"][0]
 
 
 def test_no_facts_means_no_ai_call_and_no_hook(monkeypatch):
@@ -140,9 +159,9 @@ def test_stronger_sources_score_higher_and_role_and_fit_stay_heaviest():
     assert sorted(j.WEIGHTS, key=j.WEIGHTS.get)[-2:] == ["seller_fit", "role_relevance"]
 
 
-@pytest.mark.parametrize("job_status, use", [(None, "background"), ("open", "hook")])
+@pytest.mark.parametrize("job_status, use", [(None, "choose"), ("open", "hook")])
 def test_old_hiring_news_is_not_a_hook_without_an_open_advert(job_status, use):
-    given = fact(category="finance_hiring", job_status=job_status)
+    given = fact(category="finance_hiring", job_status=job_status, event_date="2026-11-20")
     assert j.judge_fact(given, judgment(), CLAIMS, TODAY)["use"] == use
 
 
@@ -156,7 +175,7 @@ def test_fit_warnings_warn_without_changing_the_facts(monkeypatch):
         return answer(judgments=[judgment(1)], fit=bad)
 
     monkeypatch.setattr(j, "ask", fake)
-    result = j.judge(Prospect("A", "ServiceNow", "CMO"), "Marketing Manager", [fact()], TODAY)
+    result = j.judge(Prospect("A", "ServiceNow", "CMO"), "Marketing Manager", [fact(event_date="2026-11-20")], TODAY)
     role, competitor = result["fit_warnings"]
     assert role["kind"] == "role" and "Marketing Manager" in role["text"]
     assert competitor["kind"] == "competitor" and "may" in competitor["text"] and "evil" not in competitor["text"]

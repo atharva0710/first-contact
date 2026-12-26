@@ -22,6 +22,7 @@ if __name__ == "__main__":
 
 from pipeline import ai, cache, clock, runner, store
 from pipeline.ai import AIError
+from pipeline.judge import level
 from pipeline.names import simplify
 
 OUTPUT = ROOT / "data" / "consistency"
@@ -48,7 +49,7 @@ def compare(results: list[dict], same=same_id) -> dict:
             if row is None:
                 row = len(facts)
                 facts.append({"fact": fact, "uses": [None] * len(results), "scores": []})
-            facts[row]["uses"][number] = fact["use"]
+            facts[row]["uses"][number] = level(fact)
             facts[row]["scores"].append(fact["score"])
             if fact["id"] == result["best_hook"]:
                 hook = row
@@ -78,7 +79,7 @@ def report(found: dict) -> str:
     for x in found["flipped"]:
         changes = ", ".join(f"{use} {count} time(s)" for use, count in Counter(x["uses"]).items())
         lines.append(f"Changed: {x['fact']['statement'][:90]} ({changes})")
-    lines += ["", "H hook, B background, A avoid, - not found", f"{'Uses':<{max(n, 6)}}  {'Score':<7}  Fact"]
+    lines += ["", "H hook, C choose with care, A avoid, - not found", f"{'Uses':<{max(n, 6)}}  {'Score':<7}  Fact"]
     for x in found["facts"]:
         uses = "".join(use[0].upper() if use else "-" for use in x["uses"])
         low, high = min(x["scores"]), max(x["scores"])

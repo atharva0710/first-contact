@@ -15,7 +15,7 @@ from pipeline.ai import AIError
 from pipeline.draft import write
 from pipeline.extract import extract
 from pipeline.identify import identify
-from pipeline.judge import judge
+from pipeline.judge import cautions, judge, level
 from pipeline.research import Prospect, recover, refilter
 
 ROOT = Path(__file__).parent
@@ -33,11 +33,11 @@ def show(result: dict) -> None:
         print(f"  REMOVED ({sentence['removed']}): {sentence['text']}")
     print(f"\nBEST HOOK: {result['best_hook'] or 'none strong enough'}")
     for fact in result["facts"]:
-        print(f"\n[{fact['use'].upper()} {fact['score']}] {fact['id']}. {fact['statement']}")
+        print(f"\n[{level(fact).upper()} {fact['score']}] {fact['id']}. {fact['statement']}")
         print(f"    {fact['ratings']} {fact['reason']}")
-        if fact["limited_by"]:
-            print(f"    Rules: {'; '.join(fact['limited_by'])}")
-        if fact["use"] == "hook":
+        for caution in cautions(fact):
+            print(f"    Caution: {caution}")
+        if level(fact) == "hook":
             print(f"    Claim: {fact['claim']}")
 
 

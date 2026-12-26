@@ -24,7 +24,19 @@ PRECISION = [{"name": "Precision Production, LLC", "could_mean_other": False}, {
         ("https://www.prnewswire.com/news-releases/x", "Acme", None, "press_release"),
         ("https://www.nasdaq.com/press-release/x", "Acme", None, "press_release"),
         ("https://www.nasdaq.com/articles/x", "Acme", None, "news"),
-        ("https://evil.com/press-release/x", "Acme", None, "other"),
+        ("https://www.jsonline.com/press-release/story/144637/x", "Acme", None, "press_release"),
+        ("https://www.burlingtoncountytimes.com/press-release/story/61903/x", "Acme", None, "press_release"),
+        ("https://www.nosh.com/pr/2026/07/29/x", "Acme", None, "press_release"),
+        ("https://www.cpgmedia.com/newswire/2026/07/29/x", "Acme", None, "press_release"),
+        ("https://www.newhope.com/press-releases/x", "Acme", None, "press_release"),
+        ("https://www.einpresswire.com/article/1", "Acme", None, "press_release"),
+        ("https://www.provisioneronline.com/articles/1", "Acme", None, "other"),
+        ("https://evil.com/product/press-releasing", "Acme", None, "other"),
+        ("https://acme.com/press-releases/x", "Acme", None, "company"),
+        ("https://app.fundz.net/acquisitions/x", "Acme", None, "profile"),
+        ("https://boards.greenhouse.io/acme/jobs/1", "Acme", None, "job_board"),
+        ("https://jobs.eu.lever.co/acme/1", "Acme", None, "job_board"),
+        ("https://boards.greenhouse.io.evil.com/acme", "Zed", None, "other"),
         ("https://www.reuters.com/x", "Acme", None, "news"),
         ("https://linkedin.com/in/x", "Acme", None, "profile"),
         ("https://tavily.com/knowledge/company/x", "Acme", None, "profile"),
@@ -33,6 +45,22 @@ PRECISION = [{"name": "Precision Production, LLC", "could_mean_other": False}, {
 )
 def test_source_type(url, company, other_names, expected):
     assert source_type(url, company, other_names) == expected
+
+
+@pytest.mark.parametrize(
+    "url, company, title, expected",
+    [
+        ("https://charcuterie.com/x", "Charcuterie Artisans", "A deal - Charcuterie Artisans", "company"),
+        ("https://charcuterie.com/x", "Charcuterie Artisans", "A deal | Charcuterie Artisans, LLC", "company"),
+        ("https://charcuterie.com/x", "Charcuterie Artisans", "A deal - Meat News", "other"),
+        ("https://charcuterie.com/x", "Charcuterie Artisans", "Charcuterie Artisans", "other"),
+        ("https://precision.com/x", "Precision Production", "About us", "other"),
+        ("https://artisans.com/x", "Charcuterie Artisans", "A deal - Charcuterie Artisans", "other"),
+        ("https://news.com/x", "Charcuterie Artisans", "A deal - Charcuterie Artisans", "other"),
+    ],
+)
+def test_a_short_address_needs_the_name_in_the_title(url, company, title, expected):
+    assert source_type(url, company, title=title) == expected
 
 
 def test_every_type_has_a_strength_and_a_label():

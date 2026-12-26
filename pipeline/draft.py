@@ -1,7 +1,7 @@
 """Steps 6 and 7: write the email, then check it.
 
-The writer sees only the best hook, one seller claim and our inferences. It never sees Background or
-Avoid facts. A separate AI call then lists every claim in the email, and code decides if it passes.
+The writer sees only the chosen hook, one seller claim and our inferences. It never sees any other
+fact. A separate AI call then lists every claim in the email, and code decides if it passes.
 A failed draft is rewritten once. If it still fails, the rep sees the problems.
 """
 
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from pipeline import clock
 from pipeline.ai import FAST_MODELS, ask
 from pipeline.extract import LINK, numbers
-from pipeline.judge import CAUTIOUS, SENSITIVE, age_in_days, date_basis, load_seller
+from pipeline.judge import CAUTIOUS, SENSITIVE, age_in_days, date_basis, level, load_seller
 from pipeline.names import simplify
 from pipeline.research import Prospect
 
@@ -44,6 +44,42 @@ PRESENT_TENSE = re.compile(
     r"|\b(?:as|while|now that) (?:you(?:'re| are)|your team(?:'s| is)) \w+ing\b"
     r"|\byou(?:'re| are) (?:leading|integrating|implementing|rolling out|migrating|expanding|hiring|absorbing|onboarding)\b",
     re.IGNORECASE,
+)
+# Words that make old news sound new. "Just" only counts before something that happened, so "just a
+# quick note" and "I just wanted to ask" are fine.
+SOUNDS_NEW = re.compile(
+    r"\b(?:recent|recently|newly|latest|freshly)\b"
+    r"|(?<!\bnot )(?<!\bI )(?<!\bI'm )(?<!\bI'd )\bjust[ -](?!wanted|wondering|asking|checking|interested|reaching|writing)"
+    r"(?:\w+ed|\w+ing|bought|made|took|got|gone|been|become|brought|won|sold|built|set up|last (?:week|month))\b",
+    re.IGNORECASE,
+)
+# Month names must be capitalised, and "May" needs a word before it: "it may help" is not a date.
+MONTH = (r"(?-i:January|February|March|April|June|July|August|September|October|November|December"
+         r"|(?<=in )May|(?<=last )May)")
+TIME_MARKER = re.compile(
+    rf"\b(?:{MONTH}|(?:19|20)\d\d|last (?:year|month|quarter|spring|summer|autumn|fall|winter)"
+    r"|(?:earlier )?this (?:past )?(?:year|spring|summer|autumn|fall|winter)|earlier in the year)\b",
+    re.IGNORECASE,
+)
+THIS_YEAR = re.compile(r"\b(?:this (?:past )?(?:year|spring|summer|autumn|fall|winter)|earlier in the year)\b", re.IGNORECASE)
+LAST_YEAR = re.compile(r"\blast year\b", re.IGNORECASE)
+JUST_NOW = re.compile(r"\b(?:last week|last month|yesterday|this morning)\b", re.IGNORECASE)
+READ_IT = re.compile(r"\b(?:read|saw|seen|noticed|article|published|report\w*|news|announce\w*|coverage|story)\b", re.IGNORECASE)
+# For a fact with no known link to what we sell: phrases that claim one anyway.
+CLAIMS_A_LINK = re.compile(
+    r"\b(?:that(?:'s| is)|which is|this is) (?:why(?! I(?:'m| am| wrote| reached)\b)|where|exactly|what|something)\b"
+    r"|\bwhere (?:we|zamp) (?:come|comes|can)\b"
+    r"|\b(?:with (?:that|this) in mind|given (?:that|this)|in light of (?:that|this))\b"
+    r"|\bhelps? (?:you |your team )?(?:with )?(?:exactly )?(?:that|this|it)\b"
+    r"|\b(?:that|this) (?:kind|sort|type) of (?:work|thing)\b",
+    re.IGNORECASE,
+)
+# Clear-cut mistakes only. "You and I are", "the question for you is" and "that that" are correct.
+BROKEN = re.compile(
+    r"\bI's\b|(?<!\band )\bI (?:is|are)\b|\b(?i:we's|we is|you's)\b"
+    r"|(?:^|[.!?]\s+|\b(?:that|if|when|because)\s+)(?i:you is)\b"
+    r"|\b(?i:(the|a|an|and|of|to|your|our|their|with|for|from|we|are|or|but|by))[ \t]+(?i:\1)\b",
+    re.MULTILINE,
 )
 VAGUE_AMOUNTS = re.compile(
     r"\b(?:a few|a couple|a handful|a number of|several|multiple|numerous)\b(?! (?:of )?(?:minutes|words|lines)\b)",
@@ -86,6 +122,17 @@ Honesty:
 - Do not exaggerate or add to the seller claim. No customer names, results, numbers or promises.
 - No flattery, no congratulations on anything more than 2 months old, no buzzwords, no exclamation marks.
 
+When:
+- If the hook is more than 3 months old or its event date is unknown, say when, with a month or a year.
+  If the event date is unknown, that is when you read it or when it was published: "I read in January that...".
+- Never call such news "recent", "new", "latest" or say they "just" did it.
+
+If "no_known_link" is true, we know of no link between the hook and what the seller does. This replaces
+the instructions about linking above:
+- Paragraph 1 only says why you are writing. Do not say what it might mean for their work.
+- Paragraph 2 introduces the seller on its own, with the claim.
+- Never connect the two: no "that's why", "which is where we come in", "with that" or "help with this".
+
 Subject: 3 to 7 words, sentence case, specific, like one colleague would write to another.
 No greeting, sign-off, links or placeholders."""
 
@@ -112,6 +159,12 @@ supported:
 - guess: true if it is a reasonable possibility given the allowed facts.
 - general: true if it is modest and widely accepted.
 - courtesy: true.
+
+If "link_to_hook" says there is none, any words that say or imply the seller helps with the hook, or
+that the hook creates work for the seller, are not supported.
+
+List in broken_sentences every sentence with broken grammar, such as "I's with Zamp", copied exactly.
+Only real errors, not style.
 
 Then compare the email with "must_not_mention". List a fact's number in leaks if the email reveals or
 clearly hints at it. Do not list a fact when the email only repeats something in allowed_facts."""
@@ -142,6 +195,7 @@ class Leak(BaseModel):
 class Review(BaseModel):
     claims: list[Claim]
     leaks: list[Leak]
+    broken_sentences: list[str] = Field(default_factory=list, description="Sentences with broken grammar, copied exactly")
 
 
 def sentences(text: str) -> list[str]:
@@ -155,6 +209,45 @@ def statements_about_them(text: str) -> list[str]:
         if not s.rstrip().endswith("?")
         and (re.search(r"\byou(?:r|'re|'ve)?\b", s, re.IGNORECASE) or not ABOUT_OTHERS.search(s))
     ]
+
+
+def claim_for(hook: dict | None, seller: dict) -> str:
+    """The seller claim the email makes. With no known link to the hook, only the general description."""
+    if not hook:
+        return seller["claims"][0]
+    return hook.get("claim") or seller["one_liner"]
+
+
+def old_news_problems(text: str, hook: dict) -> list[str]:
+    """Old news, or news of unknown date, must not look new and must say when."""
+    today = clock.today()
+    basis = date_basis(hook, today)
+    if basis == "event" and age_in_days(hook, today) <= OLD_NEWS_DAYS:
+        return []
+    problems = []
+    happened = basis == "event" or hook["event_date"] == str(today.year)
+    dated = hook["event_date"] if happened else hook["published"]  # what "this year" is checked against
+    about_them = statements_about_them(text)
+    if match := PRESENT_TENSE.search("\n".join(about_them)):
+        problems.append(f'Says "{match[0]}", but the news is old or its date is unknown. Write it as past news.')
+    not_general = "\n".join(s for s in sentences(text) if re.search(r"\byour?\b", s, re.IGNORECASE) or not ABOUT_OTHERS.search(s))
+    if match := SOUNDS_NEW.search(not_general):
+        problems.append(f'Says "{match[0]}", but the news is old or its date is unknown.')
+    if basis == "none" and not happened:
+        return problems
+    if not TIME_MARKER.search(text):
+        problems.append("Does not say when. Name the month or year it happened, or when you read it.")
+    year = int(dated[:4])
+    for sentence in about_them:
+        if (match := THIS_YEAR.search(sentence)) and year != today.year:
+            problems.append(f'Says "{match[0]}", but it dates from {year}.')
+        if (match := LAST_YEAR.search(sentence)) and year != today.year - 1:
+            problems.append(f'Says "{match[0]}", but it dates from {year}.')
+        if (match := JUST_NOW.search(sentence)) and age_in_days(hook, today) > OLD_NEWS_DAYS:
+            problems.append(f'Says "{match[0]}", but it is more than 3 months old.')
+        if not happened and TIME_MARKER.search(sentence) and not READ_IT.search(sentence):
+            problems.append(f'Says when it happened, which we don\'t know. Say when you read it: "{sentence}"')
+    return problems
 
 
 def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
@@ -173,12 +266,14 @@ def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
     for word in dict.fromkeys(match[0].casefold() for match in AMOUNT_WORDS.finditer(text)):
         if word not in known:
             problems.append(f'Uses the amount "{word}", which is not in the hook. Leave it out or copy the exact figure.')
+    if match := BROKEN.search(text.replace("’", "'")):
+        problems.append(f'Broken grammar: "{match[0].strip(" .!?")}".')
     if hook:
-        about_them = "\n".join(statements_about_them(text.replace("’", "'")))
-        today = clock.today()
-        old = date_basis(hook, today) != "event" or age_in_days(hook, today) > OLD_NEWS_DAYS
-        if old and (match := PRESENT_TENSE.search(about_them)):
-            problems.append(f'Says "{match[0]}", but the news is old or its date is unknown. Write it as past news.')
+        plain = text.replace("’", "'")
+        about_them = "\n".join(statements_about_them(plain))
+        problems += old_news_problems(plain, hook)
+        if not hook.get("claim") and (match := CLAIMS_A_LINK.search(plain)):
+            problems.append(f'Says "{match[0]}", but we know of no link between this fact and what we sell.')
         source = simplify(f"{hook['statement']} {hook['quote']}")
         for phrase in dict.fromkeys(match[0].casefold() for match in VAGUE_AMOUNTS.finditer(about_them)):
             if f" {phrase} " not in f" {source} ":
@@ -217,19 +312,25 @@ def review_problems(email: Email, review: Review, hidden: dict[int, dict]) -> li
         plain = simplify(sentence)
         if not any(plain in excerpt or excerpt in plain for excerpt in covered):
             problems.append(f'Could not be checked: "{sentence}"')
+    for sentence in review.broken_sentences:
+        if simplify(sentence) and simplify(sentence) in text:
+            problems.append(f'Broken grammar: "{sentence}"')
     for leak in review.leaks:
         if leak.fact in hidden and simplify(leak.excerpt) in text:
             fact = hidden[leak.fact]
-            problems.append(f'Reveals a fact marked {fact["use"].title()}: "{leak.excerpt}" ({fact["statement"]})')
+            which = "that is never used" if level(fact) == "avoid" else "you did not choose"
+            problems.append(f'Reveals a fact {which}: "{leak.excerpt}" ({fact["statement"]})')
     return problems
 
 
 def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, facts: list[dict]) -> tuple[list[str], list[dict]]:
     """Return (problems, the checker's claim list)."""
-    hidden = {fact["id"]: fact for fact in facts if fact["use"] != "hook"}
+    chosen = hook["id"] if hook else None
+    hidden = {fact["id"]: fact for fact in facts if level(fact) != "hook" and fact["id"] != chosen}
     allowed = [f"{p.name} is {role} at {p.company}."]
     if hook:
-        when = hook["event_date"] if date_basis(hook) == "event" else "unknown"
+        known = date_basis(hook) == "event" or hook["event_date"] == str(clock.today().year)
+        when = hook["event_date"] if known else "unknown"
         allowed.append(f"{hook['statement']} Source, published {hook['published']}, event date {when}: {hook['quote']}")
     content = {
         "today": clock.today().isoformat(),
@@ -238,6 +339,8 @@ def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, f
         "seller_claims": [load_seller()["one_liner"], claim],
         "must_not_mention": {number: fact["statement"] for number, fact in hidden.items()},
     }
+    if hook and not hook.get("claim"):
+        content["link_to_hook"] = "none known"
     review = ask(CHECKER, json.dumps(content, ensure_ascii=False, indent=1), Review, reads_pages=False, models=FAST_MODELS)
     problems = rule_problems(email, hook, claim) + review_problems(email, review, hidden)
     return problems, [item.model_dump() for item in review.claims]
@@ -251,10 +354,11 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
     seller = load_seller()
     facts = judged["facts"]
     wanted = judged["best_hook"] if hook_id is None else hook_id
-    hook = next((fact for fact in facts if fact["id"] == wanted and fact["use"] == "hook"), None)
+    hook = next((fact for fact in facts if fact["id"] == wanted and level(fact) != "avoid"), None)
     if hook_id is not None and hook is None:
-        raise ValueError(f"Fact {hook_id} is not a hook.")
-    claim = hook["claim"] if hook else seller["claims"][0]
+        raise ValueError(f"Fact {hook_id} can't be used.")
+    claim = claim_for(hook, seller)
+    linked = bool(hook and hook.get("claim"))
     guesses = [s["text"] for part in ("pressure", "why_this_person") for s in judged["picture"][part]]
     today = clock.today()
     days = age_in_days(hook, today) if hook else None
@@ -264,12 +368,15 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
     brief = {
         "today": today.isoformat(),
         "to": {"name": p.name, "role": role, "company": p.company},
-        "hook": {"fact": hook["statement"], "source_quote": hook["quote"], "published": hook["published"]} if hook else None,
+        "hook": {"fact": hook["statement"], "source_quote": hook["quote"], "published": hook["published"],
+                 "event_date": hook["event_date"]} if hook else None,
         "prospect_said_it": bool(hook and hook["category"] == "own_words" and hook["about"] == "person"),
         "hook_age": age,
         "seller": {"name": seller["name"], "what_it_is": seller["one_liner"], "claim": claim},
-        "our_guesses": guesses if hook else [],
+        "our_guesses": guesses if linked else [],  # guesses would only invite an invented link
     }
+    if hook and not linked:
+        brief["no_known_link"] = True
     attempts = []
     for _ in range(2):
         written = ask(WRITER, json.dumps(brief, ensure_ascii=False, indent=1), Written, reads_pages=False, models=FAST_MODELS)

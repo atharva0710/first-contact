@@ -12,15 +12,21 @@ CLAIM = "Works on top of the ERP."
 HOOK = {"id": 1, "use": "hook", "statement": "Northwind Foods bought 2 bakeries.", "quote": "bought 2 bakeries",
         "published": "2026-11-20", "event_date": None, "url": "https://a.com", "claim": CLAIM,
         "category": "acquisition", "about": "company"}
-LOSS = {"id": 2, "use": "background", "statement": "It made a net loss.", "quote": "net loss", "published": None,
+LOSS = {"id": 2, "use": "choose", "statement": "It made a net loss.", "quote": "net loss", "published": None,
         "event_date": None, "url": "u", "claim": None}
+DATED = "I read in November that Northwind Foods bought 2 bakeries."
 PAD = "This sentence only adds plain words so that the length is fine. " * 4
-GOOD = d.Email(subject="After the bakery purchases", body=f"Northwind Foods bought 2 bakeries. {PAD}Would a short call help?")
+GOOD = d.Email(subject="After the bakery purchases", body=f"{DATED} {PAD}Would a short call help?")
 JUDGED = {"facts": [HOOK, LOSS], "best_hook": 1, "picture": {"pressure": [], "why_this_person": []}}
 
 
 def claim(excerpt, kind="courtesy", supported=True):
     return d.Claim(excerpt=excerpt, kind=kind, supported=supported, why="w")
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(monkeypatch):
+    monkeypatch.setenv("TEST_TODAY", "2026-12-25")
 
 
 def approve(email, **extra):
@@ -51,7 +57,7 @@ def test_only_a_real_quote_may_be_put_in_their_mouth():
     email = GOOD.model_copy(update={"subject": "What you mentioned in June"})
     assert any("does not quote them" in p for p in d.rule_problems(email, HOOK, CLAIM))
     quoted = {**HOOK, "category": "own_words", "about": "person"}
-    assert d.rule_problems(email, quoted, CLAIM) == []
+    assert not any("quote them" in p for p in d.rule_problems(email, quoted, CLAIM))
 
 
 def test_review_turns_findings_into_problems():
@@ -63,7 +69,7 @@ def test_review_turns_findings_into_problems():
     )
     problems = d.review_problems(email, review, {2: LOSS})
     assert len(problems) == 4
-    for expected in ("Unsupported", "guess is worded as a fact", "Could not be checked", "marked Background"):
+    for expected in ("Unsupported", "guess is worded as a fact", "Could not be checked", "you did not choose"):
         assert any(expected in p for p in problems)
 
 
@@ -81,7 +87,7 @@ def run(monkeypatch, replies, judged=JUDGED):
     return d.write(PRIYA, "CFO", judged), sent
 
 
-def test_good_draft_is_ready_and_the_writer_never_sees_background(monkeypatch):
+def test_good_draft_is_ready_and_the_writer_never_sees_other_facts(monkeypatch):
     result, sent = run(monkeypatch, [GOOD, approve(GOOD)])
     assert result["status"] == "ready" and result["email"].startswith("Hi Priya,")
     assert "net loss" not in json.dumps(sent[0][1])
@@ -127,7 +133,6 @@ def draft_about(sentence, closing=CLOSING):
     ],
 )
 def test_present_tense_about_old_news(monkeypatch, sentence, published, event, flagged):
-    monkeypatch.setenv("TEST_TODAY", "2026-12-25")
     hook = {**HOOK, "published": published, "event_date": event}
     problems = d.rule_problems(draft_about(sentence), hook, CLAIM)
     assert any("past news" in p for p in problems) == flagged
@@ -156,7 +161,9 @@ def test_the_rep_can_choose_another_hook(monkeypatch):
         d.Written(subject=replies[0].subject, paragraphs=[replies.pop(0).body]) if shape is d.Written else replies.pop(0)))
     result = d.write(PRIYA, "CFO", judged, hook_id=3)
     assert result["hook"] == 3 and result["source"] == "https://c.com"
-    for bad in (2, 99):
+    never = {**LOSS, "id": 4, "use": "avoid"}
+    judged["facts"].append(never)
+    for bad in (4, 99):
         with pytest.raises(ValueError):
             d.write(PRIYA, "CFO", judged, hook_id=bad)
 
@@ -165,3 +172,130 @@ def test_the_writer_is_told_when_the_event_date_is_unknown(monkeypatch):
     _, sent = run(monkeypatch, [GOOD, approve(GOOD)])
     assert "event date unknown" in sent[0][1]["hook_age"]
     assert "event date unknown" in sent[1][1]["allowed_facts"][1]
+
+
+def test_the_rep_can_choose_a_careful_fact_and_it_is_not_hidden(monkeypatch):
+    careful = {**HOOK, "use": "choose", "cautions": ["c"]}
+    old = {**HOOK, "id": 5, "use": "background"}  # a run saved before the three levels
+    never = {**LOSS, "id": 4, "use": "avoid"}
+    for chosen in (careful, old):
+        judged = {**JUDGED, "facts": [chosen, LOSS, never], "best_hook": None}
+        sent = []
+        replies = [GOOD, approve(GOOD)]
+
+        def fake(instructions, content, shape, **_):
+            sent.append(json.loads(content))
+            reply = replies.pop(0)
+            return d.Written(subject=reply.subject, paragraphs=[reply.body]) if shape is d.Written else reply
+
+        monkeypatch.setattr(d, "ask", fake)
+        result = d.write(PRIYA, "CFO", judged, hook_id=chosen["id"])
+        assert result["hook"] == chosen["id"] and result["status"] == "ready"
+        assert set(sent[1]["must_not_mention"]) == {"2", "4"}
+
+
+UNLINKED = {**HOOK, "use": "choose", "claim": None}
+
+
+def test_no_claim_means_no_invented_link(monkeypatch):
+    judged = {**JUDGED, "facts": [UNLINKED], "best_hook": None,
+              "picture": {"pressure": [{"text": "They may be busy."}], "why_this_person": []}}
+    replies = [GOOD, approve(GOOD)]
+    sent = []
+
+    def fake(instructions, content, shape, **_):
+        sent.append(json.loads(content))
+        reply = replies.pop(0)
+        return d.Written(subject=reply.subject, paragraphs=[reply.body]) if shape is d.Written else reply
+
+    monkeypatch.setattr(d, "ask", fake)
+    d.write(PRIYA, "CFO", judged, hook_id=1)
+    seller = d.load_seller()
+    assert sent[0]["seller"]["claim"] == seller["one_liner"] and sent[0]["no_known_link"] is True
+    assert sent[0]["our_guesses"] == [] and "They may be busy" not in json.dumps(sent)
+    assert sent[1]["link_to_hook"] == "none known" and sent[1]["must_not_mention"] == {}
+
+
+@pytest.mark.parametrize(
+    "sentence, flagged",
+    [
+        ("That's why I wanted you to hear about Zamp.", True),
+        ("Which is where we come in.", True),
+        ("Zamp can help with that.", True),
+        ("We handle that kind of work.", True),
+        ("That's why I'm writing.", False),
+        ("Zamp builds AI employees for finance work.", False),
+        ("Would it help if I sent an example?", False),
+    ],
+)
+def test_linking_phrases_only_matter_without_a_link(sentence, flagged):
+    email = draft_about(f"{DATED} {sentence}")
+    assert any("no link" in p for p in d.rule_problems(email, UNLINKED, CLAIM)) == flagged
+    assert not any("no link" in p for p in d.rule_problems(email, HOOK, CLAIM))
+
+
+@pytest.mark.parametrize(
+    "sentence, published, event, problem",
+    [
+        ("You recently bought 2 bakeries, as I read in February.", "2026-02-17", "2026-02-10", "recently"),
+        ("I read in February that you just bought 2 bakeries.", "2026-02-17", "2026-02-10", "just bought"),
+        ("I read in November about your newly bought bakeries.", "2026-11-20", None, "newly"),
+        ("I saw your latest bakery purchase in a November article.", "2026-11-20", None, "latest"),
+        ("I read in February that you bought 2 bakeries.", "2026-02-17", "2026-02-10", None),
+        ("Just a quick note: I read in February that you bought 2 bakeries.", "2026-02-17", None, None),
+        ("I just wanted to say I read in February about your bakeries.", "2026-02-17", None, None),
+        ("It's not just about your bakeries, which I read about in February.", "2026-02-17", None, None),
+        ("Your bakery purchase caught my eye.", "2026-02-17", None, "Does not say when"),
+        ("You may remember your bakery purchase.", "2026-02-17", None, "Does not say when"),
+        ("I read this year that you bought 2 bakeries.", "2026-02-17", "2025-09", "this year"),
+        ("I read last year that you bought 2 bakeries.", "2026-02-17", "2025-09", None),
+        ("I read last year that you bought 2 bakeries.", "2026-02-17", None, "last year"),
+        ("I read earlier this year that you bought 2 bakeries.", "2026-02-17", None, None),
+        ("I read last month that you bought 2 bakeries.", "2026-02-17", None, "last month"),
+        ("In February, you bought 2 bakeries.", "2026-02-17", None, "Say when you read it"),
+        ("In September, you bought 2 bakeries.", "2026-02-17", "2025-09", None),
+    ],
+)
+def test_old_news_must_not_look_new(sentence, published, event, problem):
+    hook = {**HOOK, "published": published, "event_date": event}
+    problems = d.rule_problems(draft_about(sentence, "Would a short call help?"), hook, CLAIM)
+    dating = [p for p in problems if "number" not in p]
+    assert dating == [] if problem is None else any(problem in p for p in dating), problems
+
+
+def test_recent_news_needs_no_date_and_may_be_called_recent():
+    hook = {**HOOK, "event_date": "2026-12-01"}
+    assert d.rule_problems(draft_about("You recently bought 2 bakeries."), hook, CLAIM) == []
+
+
+@pytest.mark.parametrize(
+    "sentence, broken",
+    [
+        ("I's with Zamp.", True),
+        ("I’s with Zamp.", True),
+        ("I is with Zamp.", True),
+        ("I are with Zamp.", True),
+        ("We's a small team.", True),
+        ("We is a small team.", True),
+        ("You's busy.", True),
+        ("I hear that you is busy.", True),
+        ("We work on the the books.", True),
+        ("I'm with Zamp.", False),
+        ("You and I are in the same field.", False),
+        ("The question for you is simple.", False),
+        ("What would help you is a short note.", False),
+        ("I know that that close had had problems.", False),
+        ("Teams log in in the morning.", False),
+    ],
+)
+def test_broken_grammar(sentence, broken):
+    problems = d.rule_problems(draft_about(sentence), None, CLAIM)
+    assert any("Broken grammar" in p for p in problems) == broken
+
+
+def test_the_checker_can_report_a_broken_sentence_that_is_really_there():
+    email = d.Email(subject="s", body="We does books.")
+    review = d.Review(claims=[claim("We does books.", "about_seller")], leaks=[],
+                      broken_sentences=["We does books.", "Not in the email."])
+    assert d.review_problems(email, review, {}) == ['Broken grammar: "We does books."']
+    assert d.Review.model_validate({"claims": [], "leaks": []}).broken_sentences == []  # saved answers

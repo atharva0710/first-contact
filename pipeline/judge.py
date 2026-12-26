@@ -1,11 +1,11 @@
 """Step 5: decide how each fact may be used, and build a short company picture.
 
-Hook        may be mentioned in the email
-Background  shapes the angle, never mentioned
-Avoid       shown only to the rep, as a warning
+hook    used in the email automatically
+choose  used only if the rep picks it, after reading why to be careful
+avoid   never used, shown only to the rep
 
-The AI suggests a use and rates each fact. Code then applies the rules below, which can only make a
-fact's use stricter, never looser.
+The AI rates each fact and may flag one as sensitive. Code alone then decides the level from the rules
+below.
 """
 
 import json
@@ -30,9 +30,10 @@ WEIGHTS = {"role_relevance": 35, "seller_fit": 30, "recency": 15, "source": 10, 
 # every rating a usable date can earn, so an unknown date always costs points.
 PUBLISHED_RECENCY_CAP = 1
 MINIMUM_HOOK_SCORE = 60
-STRICTNESS = ["hook", "background", "avoid"]
+LEVELS = ["hook", "choose", "avoid"]
 
-PRESSURE_CATEGORIES = {"cost_or_margin_pressure", "debt"}
+INTRUSIVE = "Debt or falling profits can feel intrusive to mention."
+NO_LINK = "It has no clear link to what Zamp sells."
 SENSITIVE = re.compile(
     r"\b(layoffs?|laid off|severance|redundanc\w+|job cuts?|lawsuits?|sued|litigation|investigat\w+"
     r"|fraud|bankrupt\w*|death|died|fatal\w*)\b",
@@ -46,9 +47,10 @@ the rep sells, the prospect's role, and numbered facts that have already been ch
 PART 1: judge every fact.
 - suggested_use:
   "hook": a natural, welcome reason to write to this person.
-  "background": helps the rep understand the situation, but would be awkward, presumptuous or
-  irrelevant to mention. Problems and pressures belong here.
+  "background": helps the rep understand the situation, but they should think twice before
+  mentioning it.
   "avoid": sensitive. Layoffs, legal trouble, personal or health matters, deaths, accidents.
+  Debt, falling profits or other business pressure is not sensitive on its own.
 - is_pressure: true if it describes a problem, strain or shortfall, even in the prospect's own words.
 - role_relevance, 0 to 5: how directly this affects the daily work of someone in this role.
 - seller_fit, 0 to 5: how naturally it leads to what the rep sells. 5 means it creates exactly the work
@@ -149,28 +151,65 @@ def recency(days: int | None) -> int:
     return 5 if days <= 90 else 4 if days <= 180 else 3 if days <= 270 else 2
 
 
-def limits(
-    fact: dict, judgment: Judgment, days: int | None, score: int, claim: str | None
-) -> list[tuple[str, str]]:
-    """Every rule that restricts this fact, as (strictest use allowed, why)."""
-    rules = []
+def level(fact: dict) -> str:
+    """"hook", "choose" or "avoid". Runs saved before the three levels say "background" for "choose"."""
+    return "choose" if fact["use"] == "background" else fact["use"]
+
+
+def cautions(fact: dict) -> list[str]:
+    """Why to be careful with a fact. Older runs saved these as "limited_by"."""
+    return fact.get("cautions", fact.get("limited_by", []))
+
+
+def written_date(value: str) -> str:
+    """"2025-09-03" as "3 Sep 2025", "2025-09" as "Sep 2025". A bare year stays as it is."""
+    parts = [int(part) for part in value.split("-")]
+    if len(parts) == 1:
+        return value
+    text = date(*parts[:2], 1).strftime("%b %Y")
+    return f"{parts[2]} {text}" if len(parts) == 3 else text
+
+
+def why_never(fact: dict, judgment: Judgment | None) -> list[str]:
+    """Why a fact must never be used. Empty if it may be."""
     if fact["category"] == "legal" or SENSITIVE.search(f"{fact['statement']} {fact['quote']}"):
-        rules.append(("avoid", "sensitive topic"))
-    if judgment.is_pressure or fact["category"] in PRESSURE_CATEGORIES:
-        rules.append(("background", "describes a problem or pressure"))
-    if fact["job_status"] and fact["job_status"] != "open":
-        rules.append(("background", f"job advert is {fact['job_status']}"))
+        return ["This is a sensitive topic, such as layoffs, lawsuits or deaths, so it is never used."]
+    if judgment and judgment.suggested_use == "avoid":
+        return ["The AI flagged this as sensitive, so it is never used."]
+    return []
+
+
+def why_careful(
+    fact: dict, judgment: Judgment, days: int | None, score: int, claim: str | None, today: date
+) -> list[str]:
+    """Why the rep should choose this fact with care. Empty means it can be used automatically."""
+    why = []
+    basis = date_basis(fact, today)
+    if basis == "event" and days > 365:
+        why.append(f"This happened more than a year ago ({written_date(fact['event_date'])}).")
+    elif basis == "event" and len(fact["event_date"]) == 4:  # only a past year, so perhaps last January
+        why.append(f"This happened in {fact['event_date']}, so it may be more than a year old.")
+    elif basis != "event" and fact["event_date"] != str(today.year):  # "this year" is recent enough
+        if basis == "published":
+            why.append(f"We don't know when this happened, only that an article appeared on {written_date(fact['published'])}.")
+        else:
+            why.append("We don't know when this happened.")
+    # "Pressure" alone is not a reason: the AI marks ordinary news that way too.
+    if fact["category"] == "debt" or (fact["category"] == "results" and judgment.is_pressure):
+        why.append(INTRUSIVE)
+    elif fact["category"] == "cost_or_margin_pressure":
+        why.append("Cost or margin pressure can feel intrusive to mention.")
+    if fact["job_status"] == "closed":
+        why.append("The job advert is closed.")
+    elif fact["job_status"] and fact["job_status"] != "open":
+        why.append("We couldn't confirm that the job advert is still open.")
     elif fact["category"] == "finance_hiring" and not fact["job_status"]:
-        rules.append(("background", "no open advert shows they are still hiring"))
-    if days is None:
-        rules.append(("background", "no reliable date"))
-    elif days > 365:
-        rules.append(("background", "more than a year old"))
+        why.append("No open advert shows they are still hiring.")
     if claim is None:
-        rules.append(("background", "does not lead to anything we sell"))
+        why.append(NO_LINK)
     if score < MINIMUM_HOOK_SCORE:
-        rules.append(("background", f"score {score} is below {MINIMUM_HOOK_SCORE}"))
-    return rules
+        why.append(f"It scored {score}, below the {MINIMUM_HOOK_SCORE} we use for an automatic hook.")
+    return why
 
 
 def without_links(text: str) -> str:
@@ -193,9 +232,10 @@ def fit_warnings(fit: Fit, role: str, company: str, seller: str) -> list[dict]:
 
 def judge_fact(fact: dict, judgment: Judgment | None, claims: list[str], today: date) -> dict:
     if judgment is None:
-        sensitive = SENSITIVE.search(f"{fact['statement']} {fact['quote']}")
-        return {**fact, "use": "avoid" if sensitive else "background", "score": 0, "ratings": {},
-                "reason": "The AI did not judge this fact.", "limited_by": [], "claim": None}
+        never = why_never(fact, None)
+        careful = ["The AI did not rate this fact, so read its source before using it.", NO_LINK]
+        return {**fact, "use": "avoid" if never else "choose", "score": 0, "ratings": {},
+                "reason": "The AI did not judge this fact.", "cautions": never or careful, "claim": None}
     days = age_in_days(fact, today)
     ratings = {
         "role_relevance": judgment.role_relevance,
@@ -209,15 +249,15 @@ def judge_fact(fact: dict, judgment: Judgment | None, claims: list[str], today: 
     score = round(sum(WEIGHTS[name] * rating / 5 for name, rating in ratings.items()))
     number = judgment.best_claim
     claim = claims[number - 1] if number and 1 <= number <= len(claims) else None
-    rules = limits(fact, judgment, days, score, claim)
-    use = max([judgment.suggested_use, *(use for use, _ in rules)], key=STRICTNESS.index)
+    never = why_never(fact, judgment)
+    why = never or why_careful(fact, judgment, days, score, claim, today)
     return {
         **fact,
-        "use": use,
+        "use": "avoid" if never else "choose" if why else "hook",
         "score": score,
         "ratings": ratings,
         "reason": without_links(judgment.reason),
-        "limited_by": [why for _, why in rules],
+        "cautions": why,
         "claim": claim,
     }
 
@@ -232,8 +272,8 @@ def check_picture(answer: Judgments, facts: list[dict]) -> dict:
             sources = " ".join(f"{f['statement']} {f['quote']} {f['published']} {f['event_date']}" for f in used)
             if not used or len(used) != len(sentence.based_on):
                 why = "not linked to real facts"
-            elif any(fact["use"] == "avoid" for fact in used) or SENSITIVE.search(sentence.text):
-                why = "uses a fact marked Avoid"
+            elif any(level(fact) == "avoid" for fact in used) or SENSITIVE.search(sentence.text):
+                why = "uses a fact that is never used"
             elif numbers(sentence.text) - numbers(sources):
                 why = "contains a number that is not in its facts"
             elif part != "happening" and not CAUTIOUS.search(sentence.text):
@@ -277,7 +317,7 @@ def judge(p: Prospect, role: str, facts: list[dict], today: date | None = None) 
     for judgment in answer.judgments:
         judgments.setdefault(judgment.fact, judgment)
     judged = [judge_fact(fact, judgments.get(fact["id"]), seller["claims"], today) for fact in facts]
-    judged.sort(key=lambda fact: (STRICTNESS.index(fact["use"]), -fact["score"]))
+    judged.sort(key=lambda fact: (LEVELS.index(fact["use"]), -fact["score"]))
     hooks = [fact for fact in judged if fact["use"] == "hook"]
     return {
         "facts": judged,

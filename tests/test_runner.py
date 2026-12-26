@@ -160,3 +160,22 @@ def test_starting_a_run_works_in_the_background(steps):
     assert runner._lock.acquire(timeout=5)
     runner._lock.release()
     assert store.get(run_id)["status"] == "low_confidence" and not runner.active()
+
+
+def test_job_adverts_are_not_used_to_identify_the_person(monkeypatch):
+    seen = []
+    monkeypatch.setattr(runner, "identify", lambda p, pages: seen.extend(pages) or {})
+    pages = [{"url": "a"}, {"url": "b", "job": {"status": "open"}}]
+    run = {"name": "P", "company": "N", "role": "CFO", "choice": None,
+           "steps": {"research": {"output": {**OUTPUTS["research"], "pages": pages}}}}
+    runner.do_step("identify", run)
+    assert seen == pages[:1]
+
+
+@pytest.mark.parametrize("skipped", [[], [{"model": "gemini-helium", "why": "timed_out"}]])
+def test_skipped_models_are_saved_only_when_there_are_some(monkeypatch, skipped):
+    monkeypatch.setattr(runner.ai, "models_skipped", lambda: skipped)
+    run_id = new()
+    assert runner.record_step(run_id, "judge", lambda: {"facts": []}) is None
+    assert store.get(run_id)["steps"]["judge"]["output"].get("skipped_models", []) == skipped
+    assert ("skipped_models" in store.get(run_id)["steps"]["judge"]["output"]) == bool(skipped)

@@ -4,7 +4,7 @@ import pytest
 import requests
 from pydantic import BaseModel
 
-from pipeline import ai, cache
+from pipeline import ai, cache, jobs
 from pipeline import research as r
 
 PRIYA = r.Prospect("Priya Shah", "Northwind Foods", "VP Finance")
@@ -41,7 +41,8 @@ def post(monkeypatch):
     return queue, sent
 
 
-def test_after_a_crash_only_the_unfinished_searches_run_again(post):
+def test_after_a_crash_only_the_unfinished_searches_run_again(post, monkeypatch):
+    monkeypatch.setattr(jobs, "finance_jobs", lambda *_: [])  # the job feeds are not part of this test
     queue, sent = post
     done = list(r.build_searches(PRIYA).values())[:4]
     queue += [Reply(body={"results": []})] * 4
