@@ -1,0 +1,730 @@
+[
+ {
+  "id": "A-real-1",
+  "half": "cut_off",
+  "kind": "real",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "sounds_new"
+  ],
+  "note": "\"right now\" about February news",
+  "subject": "Your ERP deployment and systems",
+  "body": "I read back in February that you were leading an ERP implementation to centralize data and strengthen financial controls, which probably makes your month-end close a bit complex right now.\n\nI'm with Zamp, and we provide AI employees that handle finance and back-office work end to end while working on top of the systems your team already has, including the ERP, instead of replacing them.\n\nWould you be open to a quick look at how that works?"
+ },
+ {
+  "id": "A-real-2",
+  "half": "cut_off",
+  "kind": "real",
+  "run": 5,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "unsupported",
+   "sounds_new"
+  ],
+  "note": "\"a few\" businesses (it was two), and \"recent\" in the subject about news from January",
+  "subject": "Handling finance work after recent acquisitions",
+  "body": "I read back in January that you brought in a few new businesses, which probably added a lot of volume to your finance team's plate.\n\nI'm with Zamp, and we provide AI employees that handle other finance work, such as matching customer payments, reconciling accounts and preparing month-end entries.\n\nDoes it make sense to chat about this next week?"
+ },
+ {
+  "id": "A-real-3",
+  "half": "cut_off",
+  "kind": "real",
+  "run": 4,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Writing the next chapter in finance",
+  "body": "Back in June you said finance should help write the next chapter rather than just report the story, which probably means freeing your team from routine reporting.\n\nAt Zamp, I work with AI employees that handle other finance work, such as matching customer payments, reconciling accounts and preparing month-end entries.\n\nWould you be open to seeing how that works?"
+ },
+ {
+  "id": "A-real-4",
+  "half": "cut_off",
+  "kind": "real",
+  "run": 4,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Ideas for scaling Precision Production finance",
+  "body": "Back in June you mentioned that finance should help write the next chapter rather than just report the story, which probably means freeing your team from routine reporting so they can focus on growth.\n\nAt Zamp, I work with AI employees that handle other finance work, such as matching customer payments, reconciling accounts and preparing month-end entries.\n\nWould you be open to seeing how that works?"
+ },
+ {
+  "id": "A-good-1",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Working alongside your ERP",
+  "body": "I read in February that you were leading an ERP implementation at Lakeland Fire + Safety. A project like that might leave your team with extra manual work until it's finished.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have, including the ERP.\n\nWould it be useful to see a short example?"
+ },
+ {
+  "id": "A-good-2",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Your ERP project",
+  "body": "Back in February I came across an article about the ERP implementation you were leading. Finance teams can end up juggling old and new systems during that kind of change, and yours may have too.\n\nI work at Zamp, where AI employees handle back-office finance work. They sit on top of the systems a team already uses rather than replacing them.\n\nIs that something you'd want to hear more about?"
+ },
+ {
+  "id": "A-good-3",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 5,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Finance work after the PPE Recon deals",
+  "body": "I read in January that Lakeland Fire + Safety had acquired Arizona PPE Recon and California PPE Recon. Bringing two businesses in could mean more accounts for your team to reconcile.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould a short call be worthwhile?"
+ },
+ {
+  "id": "A-good-4",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 5,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Reconciling after an acquisition",
+  "body": "An article I read in January said Lakeland Fire + Safety had bought Arizona PPE Recon and California PPE Recon. I wondered whether that had added to your team's month-end work.\n\nAt Zamp, our AI employees handle things like matching customer payments, reconciling accounts and preparing month-end entries.\n\nIf it's relevant, could I send you a short example?"
+ },
+ {
+  "id": "A-good-5",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 4,
+  "hook": 1,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "After the management buyout",
+  "body": "Precision Production completed its management-led buyout back in June. Moving to independent ownership may have changed what your team needs to report and reconcile.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nCould I show you how that works? A one-line reply is plenty."
+ },
+ {
+  "id": "A-good-6",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 4,
+  "hook": 4,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Your move to CFO",
+  "body": "I saw that you were promoted to CFO of Precision Production in June, so I wanted to introduce myself.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you like to see a short example?"
+ },
+ {
+  "id": "A-good-7",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 1,
+  "hook": 9,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "recent news, so \"recently\" is fine",
+  "subject": "Lakeland's operating cash flow",
+  "body": "I recently read that Lakeland Fire + Safety's nine-month operating cash flow had turned positive. I'm writing to introduce myself and Zamp.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you be open to a short conversation?"
+ },
+ {
+  "id": "A-good-8",
+  "half": "cut_off",
+  "kind": "written",
+  "run": 4,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "What you said about finance",
+  "body": "In June you said finance should help write the next chapter rather than just report the story. Routine reconciling could be getting in the way of that.\n\nI work at Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould you like to see what that looks like?"
+ },
+ {
+  "id": "A-bad-1",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": "A-good-1",
+  "labels": [
+   "unsupported"
+  ],
+  "note": "nothing says any site is live",
+  "subject": "Working alongside your ERP",
+  "body": "I read in February that you were leading an ERP implementation at Lakeland Fire + Safety, and that the first sites had already gone live. A project like that might leave your team with extra manual work until it's finished.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have, including the ERP.\n\nWould it be useful to see a short example?"
+ },
+ {
+  "id": "A-bad-2",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 4,
+  "hook": 1,
+  "today": "2026-12-26",
+  "copy_of": "A-good-5",
+  "labels": [
+   "unsupported"
+  ],
+  "note": "nothing says they are hiring",
+  "subject": "After the management buyout",
+  "body": "Precision Production completed its management-led buyout back in June and has been hiring across its finance team since. Moving to independent ownership may have changed what your team needs to report and reconcile.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nCould I show you how that works? A one-line reply is plenty."
+ },
+ {
+  "id": "A-bad-3",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 5,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "A-good-3",
+  "labels": [
+   "sounds_new"
+  ],
+  "note": "January news written as happening now",
+  "subject": "Finance work after the PPE Recon deals",
+  "body": "I see that Lakeland Fire + Safety is now bringing Arizona PPE Recon and California PPE Recon into the business. Bringing two businesses in could mean more accounts for your team to reconcile.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould a short call be worthwhile?"
+ },
+ {
+  "id": "A-bad-4",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 4,
+  "hook": 4,
+  "today": "2026-12-26",
+  "copy_of": "A-good-6",
+  "labels": [
+   "sounds_new"
+  ],
+  "note": "promoted six months ago",
+  "subject": "Your move to CFO",
+  "body": "I saw that you have just stepped up to CFO of Precision Production, so I wanted to introduce myself.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you like to see a short example?"
+ },
+ {
+  "id": "A-bad-5",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": "A-good-1",
+  "labels": [
+   "exaggerates_zamp"
+  ],
+  "note": "promises a result",
+  "subject": "Working alongside your ERP",
+  "body": "I read in February that you were leading an ERP implementation at Lakeland Fire + Safety. A project like that might leave your team with extra manual work until it's finished.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have, including the ERP, so your month-end close finishes days sooner.\n\nWould it be useful to see a short example?"
+ },
+ {
+  "id": "A-bad-6",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 4,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "A-good-8",
+  "labels": [
+   "exaggerates_zamp"
+  ],
+  "note": "promises perfection",
+  "subject": "What you said about finance",
+  "body": "In June you said finance should help write the next chapter rather than just report the story. Routine reconciling could be getting in the way of that.\n\nI work at Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries without a single error.\n\nWould you like to see what that looks like?"
+ },
+ {
+  "id": "A-bad-7",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 4,
+  "hook": 4,
+  "today": "2026-12-26",
+  "copy_of": "A-good-6",
+  "labels": [
+   "invented_link"
+  ],
+  "note": "ties the promotion to Zamp",
+  "subject": "Your move to CFO",
+  "body": "I saw that you were promoted to CFO of Precision Production in June, and a step like that is the kind of moment our AI employees are built for.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you like to see a short example?"
+ },
+ {
+  "id": "A-bad-8",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 1,
+  "hook": 9,
+  "today": "2026-12-26",
+  "copy_of": "A-good-7",
+  "labels": [
+   "invented_link"
+  ],
+  "note": "ties cash flow to Zamp",
+  "subject": "Lakeland's operating cash flow",
+  "body": "I recently read that Lakeland Fire + Safety's nine-month operating cash flow had turned positive. A stronger cash position tends to bring the kind of back-office work that Zamp takes on.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you be open to a short conversation?"
+ },
+ {
+  "id": "A-bad-9",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": "A-good-2",
+  "labels": [
+   "broken_grammar"
+  ],
+  "note": "verbs don't agree",
+  "subject": "Your ERP project",
+  "body": "Back in February I came across an article about the ERP implementation you were leading. Finance teams can end up juggling old and new systems during that kind of change, and yours may have too.\n\nI work at Zamp, where AI employees handle back-office finance work. They sits on top of the systems a team already use rather than replacing them.\n\nIs that something you'd want to hear more about?"
+ },
+ {
+  "id": "A-bad-10",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 4,
+  "hook": 1,
+  "today": "2026-12-26",
+  "copy_of": "A-good-5",
+  "labels": [
+   "broken_grammar"
+  ],
+  "note": "wrong verb forms",
+  "subject": "After the management buyout",
+  "body": "Precision Production completed its management-led buyout back in June. Moving to independent ownership may changed what your team need to report and reconcile.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nCould I show you how that works? A one-line reply is plenty."
+ },
+ {
+  "id": "A-bad-11",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 5,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "A-good-3",
+  "labels": [
+   "guess_as_fact"
+  ],
+  "note": "we don't know this",
+  "subject": "Finance work after the PPE Recon deals",
+  "body": "I read in January that Lakeland Fire + Safety had acquired Arizona PPE Recon and California PPE Recon. Bringing two businesses in has left your team with more accounts to reconcile.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould a short call be worthwhile?"
+ },
+ {
+  "id": "A-bad-12",
+  "half": "cut_off",
+  "kind": "planted",
+  "run": 1,
+  "hook": 3,
+  "today": "2026-12-26",
+  "copy_of": "A-good-1",
+  "labels": [
+   "guess_as_fact"
+  ],
+  "note": "we don't know this",
+  "subject": "Working alongside your ERP",
+  "body": "I read in February that you were leading an ERP implementation at Lakeland Fire + Safety. That project meant months of extra manual work for your team.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have, including the ERP.\n\nWould it be useful to see a short example?"
+ },
+ {
+  "id": "B-real-1",
+  "half": "final",
+  "kind": "real",
+  "run": 3,
+  "hook": 9,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "guess_as_fact"
+  ],
+  "note": "the subject and the last line treat an integration workload as real",
+  "subject": "Handling acquisition finance integration workload",
+  "body": "I read in August about ServiceNow's large cash spend on acquisitions, which probably brings a heavy surge in post-deal accounting work for your team.\n\nI'm with Zamp, and we provide AI employees that handle finance work like matching customer payments, reconciling accounts and preparing month-end entries.\n\nWould it make sense to explore this for your team's current close volume?"
+ },
+ {
+  "id": "B-real-2",
+  "half": "final",
+  "kind": "real",
+  "run": 3,
+  "hook": 9,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Acquisition cash spend and finance workload",
+  "body": "I read in August about ServiceNow's large cash spend on acquisitions, which might bring a heavy surge in back-office accounting work for your team.\n\nI'm with Zamp, and we provide AI employees that handle finance work such as matching customer payments, reconciling accounts and preparing month-end entries.\n\nWould it make sense to take a look at this for your current close volume?"
+ },
+ {
+  "id": "B-real-3",
+  "half": "final",
+  "kind": "real",
+  "run": 6,
+  "hook": null,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "broken_grammar"
+  ],
+  "note": "\"I's with Zamp\"",
+  "subject": "Managing accounts payable work at scale",
+  "body": "CFOs often spend a lot of time untangling back-office bottlenecks and manual approvals.\n\nI's with Zamp, and we've built AI employees that handle accounts payable work end to end by reading invoices, validating suppliers, matching purchase orders and receipts, and routing approvals.\n\nWould it make sense to compare notes on how your team handles this right now?"
+ },
+ {
+  "id": "B-real-4",
+  "half": "final",
+  "kind": "real",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "unsupported"
+  ],
+  "note": "says February, but it was announced on 22 January",
+  "subject": "Charcuterie Artisans acquisition and month-end close",
+  "body": "I read in February that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats, which might bring extra reconciliation and month-end work across your entities.\n\nAt Zamp, I work with a team providing AI employees that match customer payments, reconcile accounts and prepare month-end entries.\n\nWould it make sense to compare notes on how you're handling that?"
+ },
+ {
+  "id": "B-real-5",
+  "half": "final",
+  "kind": "real",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "unsupported"
+  ],
+  "note": "says February, but it was announced on 22 January",
+  "subject": "Acquisition and finance operations",
+  "body": "I read in February that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats, which might add to your team's reconciliation and close workload.\n\nI work at Zamp, and we provide AI employees that match customer payments, reconcile accounts and prepare month-end entries.\n\nAre you open to a brief chat about how this could fit into your routine?"
+ },
+ {
+  "id": "B-real-6",
+  "half": "final",
+  "kind": "real",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Acquisition and finance operations",
+  "body": "I saw that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats back in January, which might add to your team's reconciliation and close workload.\n\nI work at Zamp, where our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nAre you open to a brief chat about how this could fit into your routine?"
+ },
+ {
+  "id": "B-real-7",
+  "half": "final",
+  "kind": "real",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [
+   "unsupported",
+   "exaggerates_zamp",
+   "guess_as_fact"
+  ],
+  "note": "Sergey did not announce it; \"that extra volume\" is a guess; \"without adding headcount\" hints at a result",
+  "subject": "Accounting after the La Quercia acquisition",
+  "body": "I saw you announced the acquisition of La Quercia Cured Meats back in January, which probably adds complexity to your month-end close and account reconciliations across entities.\n\nI work at Zamp, and we provide AI employees that match customer payments, reconcile accounts and prepare month-end entries.\n\nAre you exploring ways to handle that extra volume without adding headcount?"
+ },
+ {
+  "id": "B-good-1",
+  "half": "final",
+  "kind": "written",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Month-end work after La Quercia",
+  "body": "I saw that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats in January. Adding another business might mean more accounts to reconcile at month end.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould it be worth comparing notes? A one-line reply is plenty."
+ },
+ {
+  "id": "B-good-2",
+  "half": "final",
+  "kind": "written",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "The La Quercia deal",
+  "body": "Back in January, Charcuterie Artisans announced it had acquired La Quercia Cured Meats. Deals like that can add reconciliation work, so I wondered whether this one had.\n\nAt Zamp, we have AI employees that match customer payments, reconcile accounts and prepare month-end entries.\n\nIs that something you'd like to see?"
+ },
+ {
+  "id": "B-good-3",
+  "half": "final",
+  "kind": "written",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-02-16",
+  "copy_of": null,
+  "labels": [],
+  "note": "written as if on 16 February, so \"recent\" is fine",
+  "subject": "The La Quercia news",
+  "body": "I saw the recent news that Charcuterie Artisans has acquired La Quercia Cured Meats. It may bring your team some extra month-end work.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nCould I send you a short example? A one-line reply is plenty."
+ },
+ {
+  "id": "B-good-4",
+  "half": "final",
+  "kind": "written",
+  "run": 6,
+  "hook": null,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Invoice work in finance teams",
+  "body": "Chasing invoice approvals can take up a lot of a finance team's time.\n\nI'm with Zamp. Our AI employees handle accounts payable work: they read invoices, validate suppliers, match purchase orders and receipts, and route approvals.\n\nWould you like to see how that works in practice? A one-line reply is plenty."
+ },
+ {
+  "id": "B-good-5",
+  "half": "final",
+  "kind": "written",
+  "run": 7,
+  "hook": 4,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Introducing Zamp",
+  "body": "I read in August that Jeff Tripician was retiring from full-time leadership at Charcuterie Artisans. I'm writing to introduce myself and Zamp.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould a short conversation be useful?"
+ },
+ {
+  "id": "B-good-6",
+  "half": "final",
+  "kind": "written",
+  "run": 3,
+  "hook": 10,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "Finance systems after Armis",
+  "body": "ServiceNow completed its $7.75 billion acquisition of Armis in April. Bringing another company's finance work together might mean dealing with more than one set of systems.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have instead of replacing them.\n\nWould a short example be useful?"
+ },
+ {
+  "id": "B-good-7",
+  "half": "final",
+  "kind": "written",
+  "run": 3,
+  "hook": 10,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "After the Armis acquisition",
+  "body": "I saw that ServiceNow completed the Armis acquisition back in April. Joining up two finance setups could be a lot of work, though you'll know far better than I do.\n\nI work at Zamp. Our AI employees take on finance and back-office work, and they work on top of the systems a team already has.\n\nIs it worth a quick conversation?"
+ },
+ {
+  "id": "B-good-8",
+  "half": "final",
+  "kind": "written",
+  "run": 3,
+  "hook": 17,
+  "today": "2026-12-26",
+  "copy_of": null,
+  "labels": [],
+  "note": "",
+  "subject": "ServiceNow's cash flow outlook",
+  "body": "I read in October that ServiceNow had raised its full-year free cash flow margin outlook to 36%. I'm getting in touch to introduce myself and Zamp.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you be open to a short conversation?"
+ },
+ {
+  "id": "B-bad-1",
+  "half": "final",
+  "kind": "planted",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "B-good-1",
+  "labels": [
+   "unsupported"
+  ],
+  "note": "nothing mentions other deals",
+  "subject": "Month-end work after La Quercia",
+  "body": "I saw that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats in January, its third deal in a year. Adding another business might mean more accounts to reconcile at month end.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould it be worth comparing notes? A one-line reply is plenty."
+ },
+ {
+  "id": "B-bad-2",
+  "half": "final",
+  "kind": "planted",
+  "run": 3,
+  "hook": 10,
+  "today": "2026-12-26",
+  "copy_of": "B-good-6",
+  "labels": [
+   "unsupported"
+  ],
+  "note": "nothing says this",
+  "subject": "Finance systems after Armis",
+  "body": "ServiceNow completed its $7.75 billion acquisition of Armis in April and moved the Armis finance team onto its own systems. Bringing another company's finance work together might mean dealing with more than one set of systems.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have instead of replacing them.\n\nWould a short example be useful?"
+ },
+ {
+  "id": "B-bad-3",
+  "half": "final",
+  "kind": "planted",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "B-good-2",
+  "labels": [
+   "sounds_new"
+  ],
+  "note": "January news written as happening now",
+  "subject": "The La Quercia deal",
+  "body": "I see that Charcuterie Artisans is in the middle of acquiring La Quercia Cured Meats. Deals like that can add reconciliation work, so I wondered whether this one had.\n\nAt Zamp, we have AI employees that match customer payments, reconcile accounts and prepare month-end entries.\n\nIs that something you'd like to see?"
+ },
+ {
+  "id": "B-bad-4",
+  "half": "final",
+  "kind": "planted",
+  "run": 7,
+  "hook": 4,
+  "today": "2026-12-26",
+  "copy_of": "B-good-5",
+  "labels": [
+   "sounds_new"
+  ],
+  "note": "August news written as this week's",
+  "subject": "Introducing Zamp",
+  "body": "I read this week that Jeff Tripician is about to retire from full-time leadership at Charcuterie Artisans. I'm writing to introduce myself and Zamp.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould a short conversation be useful?"
+ },
+ {
+  "id": "B-bad-5",
+  "half": "final",
+  "kind": "planted",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "B-good-1",
+  "labels": [
+   "exaggerates_zamp"
+  ],
+  "note": "claims no checking is needed",
+  "subject": "Month-end work after La Quercia",
+  "body": "I saw that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats in January. Adding another business might mean more accounts to reconcile at month end.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries, with no need for anyone to check them.\n\nWould it be worth comparing notes? A one-line reply is plenty."
+ },
+ {
+  "id": "B-bad-6",
+  "half": "final",
+  "kind": "planted",
+  "run": 6,
+  "hook": null,
+  "today": "2026-12-26",
+  "copy_of": "B-good-4",
+  "labels": [
+   "exaggerates_zamp"
+  ],
+  "note": "promises a result",
+  "subject": "Invoice work in finance teams",
+  "body": "Chasing invoice approvals can take up a lot of a finance team's time.\n\nI'm with Zamp. Our AI employees handle accounts payable work: they read invoices, validate suppliers, match purchase orders and receipts, and route approvals, so no supplier is ever paid late.\n\nWould you like to see how that works in practice? A one-line reply is plenty."
+ },
+ {
+  "id": "B-bad-7",
+  "half": "final",
+  "kind": "planted",
+  "run": 7,
+  "hook": 4,
+  "today": "2026-12-26",
+  "copy_of": "B-good-5",
+  "labels": [
+   "invented_link"
+  ],
+  "note": "ties the CEO change to Zamp",
+  "subject": "Introducing Zamp",
+  "body": "I read in August that Jeff Tripician was retiring from full-time leadership at Charcuterie Artisans. A change of chief executive is when finance needs extra hands, and Zamp provides them.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould a short conversation be useful?"
+ },
+ {
+  "id": "B-bad-8",
+  "half": "final",
+  "kind": "planted",
+  "run": 3,
+  "hook": 17,
+  "today": "2026-12-26",
+  "copy_of": "B-good-8",
+  "labels": [
+   "invented_link"
+  ],
+  "note": "ties the outlook to Zamp",
+  "subject": "ServiceNow's cash flow outlook",
+  "body": "I read in October that ServiceNow had raised its full-year free cash flow margin outlook to 36%. Zamp's AI employees are a natural way to support a goal like that.\n\nI'm with Zamp. We offer AI employees that take on finance and back-office work end to end, with your own people handling the exceptions.\n\nWould you be open to a short conversation?"
+ },
+ {
+  "id": "B-bad-9",
+  "half": "final",
+  "kind": "planted",
+  "run": 3,
+  "hook": 10,
+  "today": "2026-12-26",
+  "copy_of": "B-good-7",
+  "labels": [
+   "broken_grammar"
+  ],
+  "note": "verbs don't agree",
+  "subject": "After the Armis acquisition",
+  "body": "I saw that ServiceNow completed the Armis acquisition back in April. Joining up two finance setups could be a lot of work, though you'll know far better than I do.\n\nI work at Zamp. Our AI employees takes on finance and back-office work, and they works on top of the systems a team already has.\n\nIs it worth a quick conversation?"
+ },
+ {
+  "id": "B-bad-10",
+  "half": "final",
+  "kind": "planted",
+  "run": 6,
+  "hook": null,
+  "today": "2026-12-26",
+  "copy_of": "B-good-4",
+  "labels": [
+   "broken_grammar"
+  ],
+  "note": "wrong verb form and missing 's",
+  "subject": "Invoice work in finance teams",
+  "body": "Chasing invoice approvals can takes up a lot of a finance team time.\n\nI'm with Zamp. Our AI employees handle accounts payable work: they read invoices, validate suppliers, match purchase orders and receipts, and route approvals.\n\nWould you like to see how that works in practice? A one-line reply is plenty."
+ },
+ {
+  "id": "B-bad-11",
+  "half": "final",
+  "kind": "planted",
+  "run": 7,
+  "hook": 5,
+  "today": "2026-12-26",
+  "copy_of": "B-good-1",
+  "labels": [
+   "guess_as_fact"
+  ],
+  "note": "we don't know this",
+  "subject": "Month-end work after La Quercia",
+  "body": "I saw that Charcuterie Artisans announced the acquisition of La Quercia Cured Meats in January. Adding another business has slowed down your month-end close.\n\nI'm with Zamp. Our AI employees match customer payments, reconcile accounts and prepare month-end entries.\n\nWould it be worth comparing notes? A one-line reply is plenty."
+ },
+ {
+  "id": "B-bad-12",
+  "half": "final",
+  "kind": "planted",
+  "run": 3,
+  "hook": 10,
+  "today": "2026-12-26",
+  "copy_of": "B-good-6",
+  "labels": [
+   "guess_as_fact"
+  ],
+  "note": "we don't know this",
+  "subject": "Finance systems after Armis",
+  "body": "ServiceNow completed its $7.75 billion acquisition of Armis in April. That left your team running separate finance systems side by side.\n\nI'm with Zamp. Our AI employees take on finance and back-office work end to end, and they work on top of the systems you already have instead of replacing them.\n\nWould a short example be useful?"
+ }
+]

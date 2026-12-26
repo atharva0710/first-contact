@@ -338,18 +338,23 @@ def review_problems(email: Email, review: Review, hidden: dict[int, dict]) -> li
     return problems
 
 
-def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, facts: list[dict]) -> tuple[list[str], list[dict]]:
-    """Return (problems, the checker's claim list)."""
-    chosen = hook["id"] if hook else None
-    hidden = {fact["id"]: fact for fact in facts if level(fact) != "hook" and fact["id"] != chosen}
+def allowed_facts(p: Prospect, role: str, hook: dict | None) -> list[str]:
+    """Everything the email may say about them, as a checker sees it."""
     allowed = [f"{p.name} is {role} at {p.company}."]
     if hook:
         dates = ", ".join(f"{name.replace('_', ' ')} {value}" for name, value in shown_dates(hook).items())
         allowed.append(f"{hook['statement']} Source, {dates}: {hook['quote']}")
+    return allowed
+
+
+def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, facts: list[dict]) -> tuple[list[str], list[dict]]:
+    """Return (problems, the checker's claim list)."""
+    chosen = hook["id"] if hook else None
+    hidden = {fact["id"]: fact for fact in facts if level(fact) != "hook" and fact["id"] != chosen}
     content = {
         "today": clock.today().isoformat(),
         "email": email.model_dump(),
-        "allowed_facts": allowed,
+        "allowed_facts": allowed_facts(p, role, hook),
         "seller_claims": [load_seller()["one_liner"], claim],
         "must_not_mention": {number: fact["statement"] for number, fact in hidden.items()},
     }
