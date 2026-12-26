@@ -41,11 +41,21 @@ class DailyLimit(AIError):
 
 
 class Busy(AIError):
-    """This model is overloaded or not responding."""
+    """This model can't answer now. why is one of WHY_SKIPPED."""
+
+    def __init__(self, why: str):
+        super().__init__(WHY_SKIPPED[why])
+        self.why = why
 
 
+WHY_SKIPPED = {
+    "timed_out": "did not answer within 2 minutes",
+    "overloaded": "was overloaded or could not be reached",
+    "daily_limit": "had used up today's free limit",
+}
+ANSWER_SECONDS = 120
 SKIP_BUSY_SECONDS = 5 * 60
-_busy_until: dict[str, float] = {}  # model -> when to try it again
+_busy_until: dict[str, tuple[float, str]] = {}  # model -> (when to try it again, why it was skipped)
 _used_up: dict[str, str] = {}  # model -> the Pacific date its limit ran out
 _this_thread = threading.local()
 
@@ -57,11 +67,22 @@ def _pacific_date() -> str:
 
 def start_recording_models() -> None:
     _this_thread.models = []
+    _this_thread.skipped = {}
 
 
 def models_used() -> list[str]:
     """The models that answered on this thread since start_recording_models, without repeats."""
     return list(dict.fromkeys(getattr(_this_thread, "models", [])))
+
+
+def models_skipped() -> list[dict]:
+    """The models passed over on this thread since start_recording_models: [{"model", "why"}]."""
+    return [{"model": model, "why": why} for model, why in getattr(_this_thread, "skipped", {}).items()]
+
+
+def _skip(model: str, why: str) -> None:
+    if hasattr(_this_thread, "skipped"):
+        _this_thread.skipped.setdefault(model, why)
 
 
 def _wait_time(message: str, attempt: int) -> float:
@@ -74,8 +95,12 @@ def _send(body: dict, key: str, has_backup: bool, attempts: int = 3) -> str:
     """Make one Gemini call and return its text. Retries temporary failures, unless a backup can take over."""
     headers = {"x-goog-api-key": key, "Api-Revision": "2026-05-20"}
     for attempt in range(1, attempts + 1):
+        why = "overloaded"
         try:
-            response = requests.post(URL, json=body, headers=headers, timeout=120)
+            response = requests.post(URL, json=body, headers=headers, timeout=ANSWER_SECONDS)
+        except requests.Timeout:
+            why = "timed_out"
+            problem = f"{body['model']} did not answer within 2 minutes"
         except requests.RequestException as error:
             problem = f"could not reach Gemini ({type(error).__name__})"
         else:
@@ -99,8 +124,8 @@ def _send(body: dict, key: str, has_backup: bool, attempts: int = 3) -> str:
                     time.sleep(_wait_time(problem, attempt))
                 continue
         if has_backup:
-            _busy_until[body["model"]] = time.time() + SKIP_BUSY_SECONDS
-            raise Busy(problem)
+            _busy_until[body["model"]] = (time.time() + SKIP_BUSY_SECONDS, why)
+            raise Busy(why)
         if attempt < attempts:
             time.sleep(_wait_time(problem, attempt))
     raise AIError(f"Gave up after {attempts} attempts: {problem}")
@@ -145,22 +170,29 @@ def ask(
         raise AIError("Gemini did not return usable data after two tries.")
 
     # Skip models that were busy a moment ago, unless that leaves nothing to try.
-    to_try = [m for m in models if _busy_until.get(m, 0) < time.time()] or list(models)
-    busy = []
+    resting = {m: _busy_until[m][1] for m in models if m in _busy_until and _busy_until[m][0] >= time.time()}
+    to_try = [m for m in models if m not in resting] or list(models)
+    if len(to_try) < len(models):
+        for model, why in resting.items():
+            _skip(model, why)
+    busy = {}
     for model in to_try:
         body = {"model": model, **request}
         try:
             answer = cached("gemini", body, lambda: call(body, model != to_try[-1]), max_age=30 * DAY)
         except DailyLimit:
+            _skip(model, "daily_limit")
             continue
-        except Busy:
-            busy.append(model)
+        except Busy as problem:
+            _skip(model, problem.why)
+            busy[model] = problem.why
             continue
         if hasattr(_this_thread, "models"):
             _this_thread.models.append(model)
         return shape.model_validate(answer)
     if busy:
-        raise AIError(f"{', '.join(busy)} is overloaded, and the other models have used up today's free limit. Try again in a few minutes.")
+        reasons = ", and ".join(f"{model} {WHY_SKIPPED[why]}" for model, why in busy.items())
+        raise AIError(f"{reasons}. The other models have used up today's free limit. Try again in a few minutes.")
     raise AIError(
         f"Today's free Gemini limit is used up for {', '.join(to_try)}. Limits reset at midnight Pacific time. "
         "Finished steps are saved, so continuing later picks up from here."

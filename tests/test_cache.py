@@ -1,6 +1,7 @@
 import json
 
 import pytest
+import requests
 from pydantic import BaseModel
 
 from pipeline import ai, cache
@@ -170,7 +171,7 @@ def test_the_last_model_retries_and_its_error_is_shown(post):
 def test_busy_and_used_up_models_together_give_an_accurate_message(post):
     queue, sent = post
     queue += [Reply(429, text=DAY_LIMIT), Reply(503), Reply(429, text=DAY_LIMIT)]
-    with pytest.raises(ai.AIError, match="gemini-3.8-flash is overloaded.*Try again in a few minutes"):
+    with pytest.raises(ai.AIError, match="gemini-3.8-flash was overloaded.*Try again in a few minutes"):
         ai.ask("rules", "pages", Answer)
 
 
@@ -192,3 +193,21 @@ def test_the_list_of_careful_models_is_read_when_asking(post, monkeypatch):
     ai.ask("rules", "pages", Answer)
     ai.ask("rules", "pages", Answer, models=("another",))
     assert [body["model"] for body in sent] == ["only-this", "another"]
+
+
+def test_a_timeout_is_called_a_timeout_and_not_a_limit(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "secret")
+    replies = [requests.Timeout(), Reply(429, text=DAY_LIMIT), answer('{"word": "a"}'), answer('{"word": "b"}')]
+
+    def send(*args, **kwargs):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr("requests.post", send)
+    skipped = [{"model": ai.CAREFUL_MODELS[0], "why": "timed_out"}, {"model": ai.CAREFUL_MODELS[1], "why": "daily_limit"}]
+    ai.start_recording_models()
+    assert ai.ask("rules", "pages", Answer).word == "a" and ai.models_skipped() == skipped
+    ai.start_recording_models()  # the next step still knows why the first model is being rested
+    assert ai.ask("rules", "more", Answer).word == "b" and ai.models_skipped() == skipped
