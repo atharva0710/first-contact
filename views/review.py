@@ -6,11 +6,12 @@ import streamlit as st
 
 from pipeline import runner, store
 from pipeline.ai import AIError
-from pipeline.draft import Email, check, claim_for
+from pipeline.draft import Email, body_of, check, claim_for
 from pipeline.edits import compare
 from pipeline.judge import cautions, level, load_seller
+from pipeline.second_check import look_closer
 from views.components import (badge, esc, fact_date, hook_in_use, link, show_fit_warnings, show_judge,
-                              show_notice, show_model_notes, show_picture, site, source_label, when)
+                              show_notice, show_model_notes, show_picture, show_second_check, site, source_label, when)
 
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
@@ -71,16 +72,17 @@ def show_earlier(run_id: int, draft: dict, facts: list[dict]) -> None:
 def recheck(run: dict, subject: str, text: str) -> None:
     hook = hook_in_use(run)
     claim = claim_for(hook, load_seller())
-    body = "\n\n".join(p for p in text.split("\n\n") if not p.startswith(("Hi ", "Best,")))
+    email = Email(subject=subject, body=body_of(text))
     with st.spinner("Checking your version"):
         try:
-            problems, claims = check(Email(subject=subject, body=body), runner.role(run), runner.prospect(run),
-                                     hook, claim, run["steps"]["judge"]["output"]["facts"])
+            problems, claims = check(email, runner.role(run), runner.prospect(run), hook, claim,
+                                     run["steps"]["judge"]["output"]["facts"])
         except AIError as error:
             st.error(esc(error))
             return
+        second = look_closer(email, runner.prospect(run), runner.role(run), hook)
     st.session_state[f"checked{run['id']}"] = {"version": version_of(run["steps"]["draft"]["output"]),
-                                                "subject": subject, "text": text, "problems": problems, "claims": claims}
+                                                "subject": subject, "text": text, "problems": problems, "claims": claims, "second_check": second}
 
 
 show_notice()
@@ -160,6 +162,7 @@ with email:
 with evidence:
     if result["problems"]:
         st.error("**Fix before using**\n" + "".join(f"\n- {esc(p)}" for p in result["problems"]))
+    show_second_check(result.get("second_check"))
     if not hook:
         can_pick = any(level(fact) != "avoid" for fact in judged["facts"])
         advice = "You can pick a fact below, or skip this prospect." if can_pick else "Consider skipping this prospect."

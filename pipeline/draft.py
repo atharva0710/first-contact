@@ -365,6 +365,11 @@ def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, f
     return problems, [item.model_dump() for item in review.claims]
 
 
+def body_of(text: str) -> str:
+    """The email without its greeting and sign-off, which is what the checkers read."""
+    return "\n\n".join(part for part in text.split("\n\n") if not part.startswith(("Hi ", "Best,")))
+
+
 def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> dict:
     """Write and check the email. status is "ready", "low_confidence" or "needs_attention".
 

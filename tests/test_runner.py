@@ -95,17 +95,22 @@ def drafted(steps):
     return run_id
 
 
+def written(hook_id):
+    return {"status": "ready", "hook": hook_id, "subject": "S", "email": "Hi Priya,\n\nHello.\n\nBest,\n[Your name]"}
+
+
 def test_a_redraft_reruns_only_the_draft_and_keeps_the_earlier_one(steps, monkeypatch):
     run_id = drafted(steps)
     asked = []
-    monkeypatch.setattr(runner, "write", lambda p, role, judged, hook_id: asked.append(hook_id) or {"status": "ready", "hook": hook_id})
+    monkeypatch.setattr(runner, "write", lambda p, role, judged, hook_id: asked.append(hook_id) or written(hook_id))
+    monkeypatch.setattr(runner, "look_closer", lambda *_: {"worried": []})
     steps[1].clear()
     runner.rewrite(run_id, 2)
     runner.rewrite(run_id, 3)
     run = store.get(run_id)
     draft = run["steps"]["draft"]["output"]
     assert asked == [2, 3] and steps[1] == [] and run["status"] == "ready" and run["error"] is None
-    assert draft["hook"] == 3 and draft["earlier"] == [{"status": "low_confidence"}, {"status": "ready", "hook": 2}]
+    assert draft["hook"] == 3 and draft["earlier"] == [{"status": "low_confidence"}, {**written(2), "second_check": {"worried": []}}]
 
 
 @pytest.mark.parametrize("error, message", [(AIError("limit used up"), "limit used up"), (ValueError("x"), "ValueError")])
@@ -148,7 +153,7 @@ def test_redraft_waits_its_turn_and_only_touches_drafts_awaiting_review(steps, m
 
 def test_redraft_works_in_the_background_and_frees_the_lock(steps, monkeypatch):
     run_id = drafted(steps)
-    monkeypatch.setattr(runner, "write", lambda *_, **__: {"status": "ready", "hook": 2})
+    monkeypatch.setattr(runner, "write", lambda *_, **__: written(2))
     assert runner.redraft(run_id, 2)
     assert runner._lock.acquire(timeout=5)  # released when the redraft ends
     runner._lock.release()
@@ -179,3 +184,18 @@ def test_skipped_models_are_saved_only_when_there_are_some(monkeypatch, skipped)
     assert runner.record_step(run_id, "judge", lambda: {"facts": []}) is None
     assert store.get(run_id)["steps"]["judge"]["output"].get("skipped_models", []) == skipped
     assert ("skipped_models" in store.get(run_id)["steps"]["judge"]["output"]) == bool(skipped)
+
+
+@pytest.mark.parametrize("found", [{"worried": ["broken grammar"]}, {"failed": "it did not answer within 10 seconds"}])
+@pytest.mark.parametrize("status", ["ready", "low_confidence", "needs_attention"])
+def test_the_second_check_only_adds_a_note(monkeypatch, found, status):
+    """Whatever it finds, the draft, its problems and its status stay exactly as the current checker left them."""
+    fact = {"id": 2, "use": "hook", "statement": "It bought a bakery."}
+    draft, seen = {**written(2), "status": status, "problems": ["p"]}, []
+    monkeypatch.setattr(runner, "write", lambda *_, **__: dict(draft))
+    monkeypatch.setattr(runner, "look_closer", lambda *given: seen.append(given) or found)
+    run = {"name": "Priya Shah", "company": "Northwind", "role": "CFO", "choice": None,
+           "steps": {"identify": {"output": {"status": "confirmed", "people": []}}, "judge": {"output": {"facts": [fact]}}}}
+    assert runner.write_and_look(run) == {**draft, "second_check": found}
+    [(email, p, role, hook)] = seen
+    assert (email.subject, email.body, role, hook) == ("S", "Hello.", "CFO", fact)

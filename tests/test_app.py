@@ -405,3 +405,44 @@ def test_a_normal_run_is_not_marked_as_a_prototype():
     run_id = add()  # models not recorded, like the oldest runs
     store.save_step(run_id, "draft", DRAFT, 1.0, models=["gemini-3.5-flash-lite"])  # writing always uses it
     assert not any("Prototype" in w.value for w in open_page("review.py", review_id=run_id).warning)
+
+
+def with_second_check(result):
+    run_id = add()
+    store.save_step(run_id, "draft", {**DRAFT, "second_check": result}, 1.0)
+    return run_id
+
+
+def test_look_closer_names_the_question_and_blocks_nothing():
+    run_id = with_second_check({"worried": ["broken grammar", "old news sounding new"]})
+    app = open_page("review.py", review_id=run_id)
+    [note] = [w.value for w in app.warning if "Look closer" in w.value]
+    assert "- broken grammar" in note and "- old news sounding new" in note and "You decide" in note
+    assert not app.error and store.get(run_id)["status"] == "ready"
+    button(app, "Approve").click().run()
+    run = store.get(run_id)
+    assert run["status"] == "approved" and run["note"] is None
+
+
+def test_a_second_check_that_did_not_run_says_so():
+    app = open_page("review.py", review_id=with_second_check({"failed": "it did not answer within 10 seconds"}))
+    assert any("The second check did not run: it did not answer within 10 seconds" in c.value for c in app.caption)
+    assert not any("Look closer" in w.value for w in app.warning) and button(app, "Approve")
+
+
+def test_silence_is_never_shown_as_approval():
+    for run_id in (with_second_check({"worried": []}), add()):  # nothing found, and an old run without the check
+        app = open_page("review.py", review_id=run_id)
+        shown = " ".join(x.value for x in [*app.warning, *app.caption, *app.success, *app.markdown])
+        assert "second check" not in shown.lower() and "Look closer" not in shown
+
+
+def test_checking_my_edits_runs_the_second_check_on_my_version(monkeypatch):
+    monkeypatch.setattr("pipeline.draft.check", lambda *_: ([], [CLAIM]))
+    seen = []
+    monkeypatch.setattr("pipeline.second_check.look_closer", lambda email, *_: seen.append(email.body) or {"worried": ["broken grammar"]})
+    app = open_page("review.py", review_id=with_second_check({"worried": ["an invented link between the news and Zamp"]}))
+    app.text_area[0].set_value("Hi Priya,\n\nMy own words.\n\nBest,\n[Your name]").run()
+    button(app, "Check my edits").click().run()
+    [note] = [w.value for w in app.warning if "Look closer" in w.value]
+    assert seen == ["My own words."] and "broken grammar" in note and "invented link" not in note

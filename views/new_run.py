@@ -27,7 +27,7 @@ with st.form("prospect", border=False):
     company = company.text_input("Company", max_chars=80, placeholder="Lakeland Fire + Safety")
     role = role.text_input("Role", max_chars=80, placeholder="CFO")
     fresh = st.checkbox("Ignore saved responses", help=f"Asks every service again. Uses about {TAVILY_CREDITS} Tavily credits "
-                        "(searching and reading pages) and 3 careful Gemini requests, plus 2 to 4 to write and check. "
+                        "(searching and reading pages) and 3 careful Gemini requests, plus 2 to 4 to write and check, and 1 quick second check. "
                         "A request that times out also counts, and is then tried again or sent to another model. "
                         f"{model_name(careful_models()[0])}, used first, allows {500 if prototype_mode() else 20} a day.")
     submitted = st.form_submit_button("Start research", type="primary")

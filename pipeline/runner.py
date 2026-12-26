@@ -12,11 +12,12 @@ from collections.abc import Callable
 
 from pipeline import ai, cache, store
 from pipeline.ai import AIError
-from pipeline.draft import write
+from pipeline.draft import Email, body_of, write
 from pipeline.extract import extract
 from pipeline.identify import identify
 from pipeline.judge import judge
 from pipeline.research import Prospect, Research, ResearchError, recover, research
+from pipeline.second_check import look_closer
 
 STEPS = {
     "research": "Research",
@@ -86,7 +87,16 @@ def do_step(step: str, run: dict) -> dict:
         return {"facts": facts, "rejected": rejected, "recovered": [page["title"] for page in recovered]}
     if step == "judge":
         return judge(p, role(run), done["extract"]["facts"])
-    return write(p, role(run), done["judge"])
+    return write_and_look(run)
+
+
+def write_and_look(run: dict, hook_id: int | None = None) -> dict:
+    """Write and check the email, then add the second check's note about the finished draft."""
+    judged = run["steps"]["judge"]["output"]
+    draft = write(prospect(run), role(run), judged, hook_id=hook_id)
+    hook = next((fact for fact in judged["facts"] if fact["id"] == draft["hook"]), None)
+    email = Email(subject=draft["subject"], body=body_of(draft["email"]))
+    return {**draft, "second_check": look_closer(email, prospect(run), role(run), hook)}
 
 
 def record_step(run_id: int, step: str, make: Callable[[], dict]) -> str | None:
@@ -131,7 +141,7 @@ def rewrite(run_id: int, hook_id: int) -> None:
     old = run["steps"]["draft"]["output"]
 
     def make() -> dict:
-        new = write(prospect(run), role(run), run["steps"]["judge"]["output"], hook_id=hook_id)
+        new = write_and_look(run, hook_id)
         return {**new, "earlier": old.get("earlier", []) + [{k: v for k, v in old.items() if k != "earlier"}]}
 
     # The run keeps its status, so if the app closes now it is still waiting for review, with this reason.

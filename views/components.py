@@ -116,6 +116,17 @@ def show_model_notes(run: dict) -> None:
                 "evidence closely.\n\n" + "\n".join(lines), icon=":material/swap_horiz:")
 
 
+def show_second_check(result: dict | None) -> None:
+    """A warning only. It says nothing when it found nothing, so nobody reads silence as approval."""
+    if not result:  # runs saved before there was a second check
+        return
+    if result.get("failed"):
+        st.caption(f"The second check did not run: {esc(result['failed'])}. The other checks did.")
+    elif result["worried"]:
+        st.warning("**Look closer.** A second check was worried about:\n" + "".join(f"\n- {esc(w)}" for w in result["worried"])
+                   + "\n\nIt can't say why, and it is sometimes wrong. You decide.", icon=":material/search:")
+
+
 def hook_in_use(run: dict) -> dict | None:
     """The fact the draft is really about. Before there is a draft, the judge's best hook."""
     judged = run["steps"].get("judge", {}).get("output")

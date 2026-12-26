@@ -108,3 +108,21 @@ def test_without_a_key_nothing_is_sent(monkeypatch):
 
 def test_worries_are_sorted_and_the_cut_off_counts():
     assert s.worries({"unsupported": 0.5, "sounds_new": 0.9, "broken_grammar": 0.49}, 0.5) == ["sounds_new", "unsupported"]
+
+
+def test_the_app_saves_the_words_and_reuses_a_saved_answer(monkeypatch):
+    _, sent = run(monkeypatch, Reply(200, with_answer("broken_grammar", {"noul": s.CUT_OFF})))
+    first, again = (s.look_closer(EMAIL, PRIYA, "CFO", HOOK) for _ in range(2))
+    assert first == again == {"worried": ["broken grammar"]} and len(sent) == 2  # one from run(), one from the app
+
+
+def test_a_failure_is_not_saved_so_it_is_asked_again(monkeypatch):
+    run(monkeypatch, requests.Timeout())
+    assert "within 10 seconds" in s.look_closer(EMAIL, PRIYA, "CFO", HOOK)["failed"]
+    run(monkeypatch, Reply())
+    assert s.look_closer(EMAIL, PRIYA, "CFO", HOOK) == {"worried": []}
+
+
+def test_a_bug_in_the_second_check_never_costs_a_draft(monkeypatch):
+    monkeypatch.setattr(s, "build_request", lambda *_: 1 / 0)
+    assert s.look_closer(EMAIL, PRIYA, "CFO", HOOK) == {"failed": "it hit an unexpected problem"}

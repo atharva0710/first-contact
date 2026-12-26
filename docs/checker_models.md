@@ -4,6 +4,24 @@ Today the writer and the checker are both `gemini-3.5-flash-lite`, so a mistake 
 the checker may be blind to as well. Only the AI check is discussed here; the code rules stay.
 **Nothing has been switched.** Official pages were read on 26 December 2026.
 
+## Added: a second check that only warns
+
+After the AI checker, `gemini-decision-2` answers six yes/no questions about the finished email
+(`pipeline/second_check.py`). Review then shows "Look closer", or says that the check did not run. It uses one
+request per finished draft and one per "Check my edits", and is never retried. Our limits are 200 a minute and 10,000 a day.
+
+Tested on 26 December with `compare_checkers.py`: 24 emails chose the cut-off (0.45), and 27 others gave this result.
+
+| Checks | Mistakes flagged | False alarms |
+| --- | --- | --- |
+| Code rules | 7 of 17 | 1 of 10 |
+| + AI checker | 15 of 17 | 3 of 10 |
+| + second check | 16 of 17 | 4 of 10 |
+
+It is a small test, and we wrote and labelled the emails ourselves, so it is a sign and not proof. The second check
+caught all 24 planted mistakes in both halves, but only 4 of 7 real bad drafts. Changing the questions means
+choosing the cut-off again.
+
 ## What one prospect uses
 
 - 3 "careful" requests (identify, extract, judge)
