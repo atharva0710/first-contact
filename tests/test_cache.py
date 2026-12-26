@@ -172,3 +172,23 @@ def test_busy_and_used_up_models_together_give_an_accurate_message(post):
     queue += [Reply(429, text=DAY_LIMIT), Reply(503), Reply(429, text=DAY_LIMIT)]
     with pytest.raises(ai.AIError, match="gemini-3.8-flash is overloaded.*Try again in a few minutes"):
         ai.ask("rules", "pages", Answer)
+
+
+def test_with_a_fixed_date_old_answers_are_reused(monkeypatch):
+    values = iter(range(10))
+    get = lambda request={"q": 1}: cache.cached("t", request, lambda: next(values), max_age=-1)  # already too old
+    assert [get(), get()] == [0, 1]
+    monkeypatch.setenv("TEST_TODAY", "2026-12-25")
+    assert [get(), get()] == [1, 1]
+    assert get({"q": 2}) == 2  # never saved, so asked as normal
+    monkeypatch.setattr(cache, "FRESH", True)
+    assert get() == 3
+
+
+def test_the_list_of_careful_models_is_read_when_asking(post, monkeypatch):
+    queue, sent = post
+    monkeypatch.setattr(ai, "CAREFUL_MODELS", ("only-this",))
+    queue += [answer('{"word": "a"}'), answer('{"word": "b"}')]
+    ai.ask("rules", "pages", Answer)
+    ai.ask("rules", "pages", Answer, models=("another",))
+    assert [body["model"] for body in sent] == ["only-this", "another"]

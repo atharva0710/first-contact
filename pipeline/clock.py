@@ -4,6 +4,21 @@ import os
 from datetime import date
 
 
+def _fixed() -> date | None:
+    """The date in TEST_TODAY, or None if it is not set."""
+    value = os.getenv("TEST_TODAY", "").strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f'TEST_TODAY is "{value}", which is not a date. Write it as YYYY-MM-DD, or remove it.') from None
+
+
+def is_fixed() -> bool:
+    """True when TEST_TODAY fixes the date."""
+    return _fixed() is not None
+
+
 def today() -> date:
-    fixed = os.getenv("TEST_TODAY", "").strip()
-    return date.fromisoformat(fixed) if fixed else date.today()
+    return _fixed() or date.today()

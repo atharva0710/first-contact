@@ -87,3 +87,76 @@ def test_only_one_run_works_at_a_time(steps, monkeypatch):
     assert runner.start("A", "B", "C") is None
     run_id = new()
     assert runner.was_interrupted(store.get(run_id))
+
+
+def drafted(steps):
+    run_id = new()
+    runner.work(run_id)
+    return run_id
+
+
+def test_a_redraft_reruns_only_the_draft_and_keeps_the_earlier_one(steps, monkeypatch):
+    run_id = drafted(steps)
+    asked = []
+    monkeypatch.setattr(runner, "write", lambda p, role, judged, hook_id: asked.append(hook_id) or {"status": "ready", "hook": hook_id})
+    steps[1].clear()
+    runner.rewrite(run_id, 2)
+    runner.rewrite(run_id, 3)
+    run = store.get(run_id)
+    draft = run["steps"]["draft"]["output"]
+    assert asked == [2, 3] and steps[1] == [] and run["status"] == "ready" and run["error"] is None
+    assert draft["hook"] == 3 and draft["earlier"] == [{"status": "low_confidence"}, {"status": "ready", "hook": 2}]
+
+
+@pytest.mark.parametrize("error, message", [(AIError("limit used up"), "limit used up"), (ValueError("x"), "ValueError")])
+def test_a_failed_redraft_leaves_the_old_draft_and_says_why(steps, monkeypatch, error, message):
+    run_id = drafted(steps)
+
+    def fail(*_, **__):
+        raise error
+
+    monkeypatch.setattr(runner, "write", fail)
+    runner.rewrite(run_id, 2)
+    run = store.get(run_id)
+    assert run["status"] == "low_confidence" and message in run["error"]
+    assert run["steps"]["draft"]["output"] == {"status": "low_confidence"}
+
+
+def test_a_redraft_cut_off_by_closing_the_app_stays_reviewable(steps, monkeypatch):
+    run_id = drafted(steps)
+
+    def closed(*_, **__):
+        raise SystemExit
+
+    monkeypatch.setattr(runner, "write", closed)
+    with pytest.raises(SystemExit):
+        runner.rewrite(run_id, 2)
+    run = store.get(run_id)
+    assert run["status"] == "low_confidence" and run["error"] == runner.INTERRUPTED
+    assert not runner.was_interrupted(run)
+
+
+def test_redraft_waits_its_turn_and_only_touches_drafts_awaiting_review(steps, monkeypatch):
+    run_id = drafted(steps)
+    with runner._lock:
+        assert not runner.redraft(run_id, 2)
+    store.update(run_id, status="approved")
+    assert not runner.redraft(run_id, 2)
+    assert runner._lock.acquire(blocking=False)  # the lock was given back
+    runner._lock.release()
+
+
+def test_redraft_works_in_the_background_and_frees_the_lock(steps, monkeypatch):
+    run_id = drafted(steps)
+    monkeypatch.setattr(runner, "write", lambda *_, **__: {"status": "ready", "hook": 2})
+    assert runner.redraft(run_id, 2)
+    assert runner._lock.acquire(timeout=5)  # released when the redraft ends
+    runner._lock.release()
+    assert store.get(run_id)["steps"]["draft"]["output"]["hook"] == 2 and not runner.redrafting(run_id)
+
+
+def test_starting_a_run_works_in_the_background(steps):
+    run_id = runner.start("A", "B", "C")
+    assert runner._lock.acquire(timeout=5)
+    runner._lock.release()
+    assert store.get(run_id)["status"] == "low_confidence" and not runner.active()

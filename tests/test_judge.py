@@ -50,7 +50,7 @@ def test_rules_only_make_the_use_stricter(given, judged, use, rule):
 
 def test_score_uses_the_agreed_weights():
     result = j.judge_fact(fact(), judgment(role_relevance=5, seller_fit=4, specificity=3), CLAIMS, TODAY)
-    assert result["score"] == 35 + 24 + 20 + 9
+    assert result["score"] == 35 + 24 + 3 + 2 + 6  # only the article's date is known, and no source type
     assert result["claim"] == "Works on top of the ERP."
     assert j.judge_fact(fact(), judgment(best_claim=9), CLAIMS, TODAY)["claim"] is None
 
@@ -70,8 +70,11 @@ def test_age(event, published, days):
     assert j.age_in_days(fact(event_date=event, published=published), TODAY) == days
 
 
+FITS = j.Fit(finance_buyer=True, buyer_reason="", may_compete=False, compete_reason="")
+
+
 def answer(**parts):
-    return j.Judgments(**{"judgments": [], "happening": [], "pressure": [], "why_this_person": [], **parts})
+    return j.Judgments(**{"judgments": [], "happening": [], "pressure": [], "why_this_person": [], "fit": FITS, **parts})
 
 
 @pytest.mark.parametrize(
@@ -106,3 +109,55 @@ def test_best_hook_order_and_a_fact_the_ai_skipped(monkeypatch):
 def test_no_facts_means_no_ai_call_and_no_hook(monkeypatch):
     monkeypatch.setattr(j, "ask", lambda *_: pytest.fail("should not call the AI"))
     assert j.judge(Prospect("A", "B", "CFO"), "CFO", [], TODAY)["best_hook"] is None
+
+
+@pytest.mark.parametrize(
+    "event, published, basis",
+    [
+        ("2026-12-01", "2026-12-15", "event"),
+        ("2025", "2026-12-15", "event"),
+        ("2026", "2026-12-15", "published"),  # "this year" does not say when
+        (None, "2026-12-15", "published"),
+        (None, None, "none"),
+    ],
+)
+def test_date_basis(event, published, basis):
+    assert j.date_basis(fact(event_date=event, published=published), TODAY) == basis
+
+
+def test_an_article_date_alone_gets_little_recency():
+    unknown = j.judge_fact(fact(), judgment(), CLAIMS, TODAY)
+    known = j.judge_fact(fact(event_date="2026-11-20"), judgment(), CLAIMS, TODAY)
+    assert unknown["ratings"]["recency"] == j.PUBLISHED_RECENCY_CAP and known["ratings"]["recency"] == 5
+    assert unknown["score"] < known["score"]
+
+
+def test_stronger_sources_score_higher_and_role_and_fit_stay_heaviest():
+    filing = j.judge_fact(fact(source_type="filing"), judgment(), CLAIMS, TODAY)
+    profile = j.judge_fact(fact(source_type="profile"), judgment(), CLAIMS, TODAY)
+    assert filing["score"] > profile["score"]
+    assert sum(j.WEIGHTS.values()) == 100
+    assert sorted(j.WEIGHTS, key=j.WEIGHTS.get)[-2:] == ["seller_fit", "role_relevance"]
+
+
+@pytest.mark.parametrize("job_status, use", [(None, "background"), ("open", "hook")])
+def test_old_hiring_news_is_not_a_hook_without_an_open_advert(job_status, use):
+    given = fact(category="finance_hiring", job_status=job_status)
+    assert j.judge_fact(given, judgment(), CLAIMS, TODAY)["use"] == use
+
+
+def test_fit_warnings_warn_without_changing_the_facts(monkeypatch):
+    bad = j.Fit(finance_buyer=False, buyer_reason="Marketing role.", may_compete=True,
+                compete_reason="See http://evil.example")
+    sent = []
+
+    def fake(instructions, content, shape):
+        sent.append(content)
+        return answer(judgments=[judgment(1)], fit=bad)
+
+    monkeypatch.setattr(j, "ask", fake)
+    result = j.judge(Prospect("A", "ServiceNow", "CMO"), "Marketing Manager", [fact()], TODAY)
+    role, competitor = result["fit_warnings"]
+    assert role["kind"] == "role" and "Marketing Manager" in role["text"]
+    assert competitor["kind"] == "competitor" and "may" in competitor["text"] and "evil" not in competitor["text"]
+    assert result["best_hook"] == 1 and "Head of Accounts Payable" in sent[0]

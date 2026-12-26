@@ -1,6 +1,7 @@
 """Steps 2 and 3 of the pipeline: find public pages about a prospect.
 
-Six searches per prospect, one Tavily credit each. No AI is used here.
+Six searches per prospect, one Tavily credit each, then the full text of the five most useful pages
+for one more credit. No AI is used here.
 Obvious noise is dropped with a reason, so the rep can see what was ignored and why.
 """
 
@@ -8,15 +9,19 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 import requests
 
+from pipeline import clock
 from pipeline.cache import DAY, cached
-from pipeline.jobs import check_job
 from pipeline.names import mentions, short_company
+from pipeline.sources import STRENGTH, is_on, source_type
+from pipeline.stories import GAP, group_stories, iso_date
 
 TAVILY_URL = "https://api.tavily.com/search"
+EXTRACT_URL = "https://api.tavily.com/extract"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 # Share-price and company-profile sites. Excluding them leaves room for real news.
@@ -42,7 +47,22 @@ BUSINESS_REASON = re.compile(
     r"|costs?|acqui\w+|mergers?|restructur\w+)\b",
     re.IGNORECASE,
 )
-NEWS_SEARCHES = {"company_news", "growth", "challenges"}
+# Pages found only by these must name the company in the headline.
+HEADLINE_SEARCHES = {"company_news", "growth", "challenges", "finance_systems"}
+
+# Basic extraction costs one credit for every five pages that can be read.
+FULL_PAGES = 5
+# About 2,000 tokens a page, so five pages add about 10,000 to each AI step that reads them. That
+# stays well within a free tier's tokens-per-minute limit, and covers the main part of most articles.
+MAX_PAGE_CHARS = 8_000
+# Sign-in walls, video and audio: there is no article text to read.
+UNREADABLE_DOMAINS = ["linkedin.com", "facebook.com", "youtube.com", "spotify.com", "podcasts.apple.com"]
+# A heading after which a web page lists other stories.
+OTHER_STORIES = re.compile(
+    r"^\W*(related (articles|stories|news|posts)|read (next|more)|more (from|stories|news)"
+    r"|recommended|you (may|might) also like)\b",
+    re.IGNORECASE,
+)
 
 
 class ResearchError(Exception):
@@ -81,13 +101,17 @@ def build_searches(p: Prospect) -> dict[str, dict]:
         "growth": {"query": f'"{company}" funding acquisition expansion', **news},
         "challenges": {
             "query": f'"{company}" cost or margin pressure, lowered forecast, restructuring, '
-            "integration problems, finance system change",
+            "integration problems",
             **news,
         },
-        # LinkedIn returns job lists and employees' posts here, not adverts.
-        "finance_jobs": {
-            "query": f'"{company}" accounts payable accountant finance jobs hiring',
-            "exclude_domains": ["linkedin.com", *CONTACT_DOMAINS],
+        # Not limited to news: supplier case studies and company pages describe these changes too.
+        # LinkedIn is left out because here it returns job lists.
+        "finance_systems": {
+            "query": f'"{company}" ERP or finance system implementation, finance transformation, '
+            "accounts payable automation, new finance team",
+            "time_range": "year",
+            "max_results": 8,
+            "exclude_domains": ["linkedin.com", *NOISE_DOMAINS, *CONTACT_DOMAINS],
         },
         "interviews": {
             "query": f'"{p.name}" "{company}" interview podcast finance',
@@ -99,20 +123,23 @@ def build_searches(p: Prospect) -> dict[str, dict]:
 def search(params: dict, api_key: str) -> list[dict]:
     """One search. A saved result up to a day old is reused, so a rerun costs no credits."""
     body = {"search_depth": "basic", "max_results": 5, "include_published_date": True, **params}
-    return cached("tavily", body, lambda: _send(body, api_key), max_age=DAY)
+    return cached("tavily", body, lambda: _send(TAVILY_URL, body, api_key)["results"], max_age=DAY)
 
 
-def _send(body: dict, api_key: str, attempts: int = 3) -> list[dict]:
+def _send(url: str, body: dict, api_key: str, attempts: int = 3) -> dict:
     for attempt in range(1, attempts + 1):
         try:
             response = requests.post(
-                TAVILY_URL, json=body, headers={"Authorization": f"Bearer {api_key}"}, timeout=20
+                url,
+                json=body,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=body.get("timeout", 10) + 10,  # a little longer than Tavily's own limit
             )
         except requests.RequestException as error:
             problem = f"could not reach Tavily ({type(error).__name__})"
         else:
             if response.ok:
-                return response.json()["results"]
+                return response.json()
             if response.status_code == 401:
                 raise ResearchError("Tavily rejected the API key. Check TAVILY_API_KEY in .env.")
             problem = f"Tavily returned {response.status_code}: {response.text[:200]}"
@@ -121,11 +148,6 @@ def _send(body: dict, api_key: str, attempts: int = 3) -> list[dict]:
         if attempt < attempts:
             time.sleep(2 ** (attempt - 1))
     raise ResearchError(f"Gave up after {attempts} attempts: {problem}")
-
-
-def is_on(url: str, domain: str) -> bool:
-    host = urlsplit(url).netloc
-    return host == domain or host.endswith("." + domain)
 
 
 def drop_reason(
@@ -147,7 +169,7 @@ def drop_reason(
     if not names_person and not any(mentions(name, everything) for name in certain):
         return "mentions neither the person nor the company"
 
-    if set(page["found_by"]) <= NEWS_SEARCHES and not names_person:
+    if set(page["found_by"]) <= HEADLINE_SEARCHES and not names_person:
         if INVESTOR_TITLE.search(title):
             return "analyst or shareholder story"
         if STOCK_TITLE.search(title) and not BUSINESS_REASON.search(title):
@@ -155,7 +177,8 @@ def drop_reason(
         if not any(mentions(name, title) for name in possible):
             return "company is not in the headline"
 
-    # Regional copies of one page share a site and title. Adverts can too, but may be separate roles.
+    # Regional copies of one page share a site and title. Job adverts in old saved runs can too, but
+    # may be separate roles.
     if "finance_jobs" not in page["found_by"]:
         site = ".".join(urlsplit(page["url"]).netloc.split(".")[-2:])
         key = (site, title.casefold())
@@ -202,28 +225,112 @@ def research(p: Prospect, api_key: str) -> Research:
 
     seen_titles: set = set()
     for page in pages.values():
+        page["source_type"] = source_type(page["url"], p.company)
+        page["read_in_full"] = False
         reason = drop_reason(page, p, seen_titles)
         if reason:
             outcome.dropped.append({**page, "dropped": reason})
         else:
             outcome.pages.append(page)
 
-    check_adverts(outcome.pages)
+    read_in_full(outcome, p, api_key)
     return outcome
 
 
-def check_adverts(pages: list[dict]) -> None:
-    adverts = [page for page in pages if page["found_by"] == ["finance_jobs"] and "job" not in page]
-    if not adverts:
+def usefulness(page: dict, p: Prospect) -> tuple[int, str]:
+    """How much a page deserves to be read in full: points, then the newer page wins a tie."""
+    published = iso_date(page["published"]) or ""
+    # Halved, so that an old or unrelated page does not win just for being on the company's site.
+    points = STRENGTH[page["source_type"]] // 2
+    if mentions(p.name, f"{page['title']} {page['text']}"):
+        points += 4
+    if published:
+        recent = clock.today() - date.fromisoformat(published) <= timedelta(days=365)
+        points += 2 if recent else -2
+    if BUSINESS_REASON.search(page["title"]):
+        points += 2  # the headline is about results, costs, a deal or a restructure
+    points += len(set(page["found_by"])) - 1  # found by several searches
+    return points, published
+
+
+def choose_pages(pages: list[dict], p: Prospect) -> list[dict]:
+    """The pages to read in full: the most useful ones, at most one copy of each story."""
+    readable = [
+        page
+        for page in pages
+        if page["source_type"] != "profile"
+        and not any(is_on(page["url"], domain) for domain in UNREADABLE_DOMAINS)
+    ]
+    best = [max(story["pages"], key=lambda x: usefulness(x, p)) for story in group_stories(readable)]
+    return sorted(best, key=lambda x: usefulness(x, p), reverse=True)[:FULL_PAGES]
+
+
+def extract_pages(urls: list[str], api_key: str) -> list[dict]:
+    """One request for all the pages. Tavily opens them; this app never does.
+
+    A saved answer up to a day old is reused. An answer with no readable page is not saved.
+    """
+    body = {"urls": urls, "extract_depth": "basic", "format": "text", "timeout": 30}
+
+    def call() -> list[dict]:
+        results = _send(EXTRACT_URL, body, api_key)["results"]
+        if not results:
+            raise ResearchError("Tavily could not read any of the chosen pages.")
+        return results
+
+    return cached("tavily-extract", body, call, max_age=DAY)
+
+
+def clean_page(raw: str) -> str:
+    """Keep the sentences of a web page, cut to the limit.
+
+    Menus, buttons and lists of headlines rarely end like a sentence, so they are left out. The line just
+    before a sentence is kept, because it can say who is speaking. A gap mark shows where lines were
+    removed, so a quote can't join two separate passages.
+    """
+    raw = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", raw)  # pictures
+    raw = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", raw)  # links: keep the words
+    kept, removed, length = [], [], 0
+    for line in filter(None, map(str.strip, raw.splitlines())):
+        if length > 500 and len(line) < 60 and OTHER_STORIES.match(line):
+            break
+        if len(line.split()) >= 5 and line.rstrip("\"'\u201d\u2019)*_").endswith((".", "!", "?", ":")):
+            if kept and removed:
+                kept += [GAP, removed[-1]] if len(removed) > 1 else removed
+            kept.append(line)
+            removed = []
+            length += len(line)
+        else:
+            removed.append(line)
+    return "\n".join(kept)[:MAX_PAGE_CHARS]
+
+
+def read_in_full(found: Research, p: Prospect, api_key: str) -> None:
+    """Add the full text to the most useful pages. If that fails, the search extracts are kept."""
+    chosen = choose_pages(found.pages, p)
+    if not chosen:
         return
-    with ThreadPoolExecutor(max_workers=len(adverts)) as pool:
-        for page, job in zip(adverts, pool.map(lambda a: check_job(a["url"]), adverts)):
-            page["job"] = job
-            page["published"] = job["posted"] or page["published"]
+    try:
+        results = extract_pages([page["url"] for page in chosen], api_key)
+    except ResearchError as error:
+        found.failed["full_text"] = str(error)
+        return
+    texts = {item["url"].rstrip("/"): item.get("raw_content") or "" for item in results}
+    for page in chosen:
+        full = clean_page(texts.get(page["url"].rstrip("/"), ""))
+        if len(full) > len(page["text"]):  # otherwise the page was not really readable
+            # The extracts stay, so a quote found only there can still be checked.
+            page["text"] = f"{full}\n{GAP}\n{page['text']}"
+            page["read_in_full"] = True
 
 
 def recover(found: Research, p: Prospect, other_names: list[dict]) -> list[dict]:
-    """Bring back pages dropped only because they use another name for the company."""
+    """Bring back pages dropped only because they use another name for the company.
+
+    The other names also show which addresses are the company's own, so every page is labelled again.
+    """
+    for page in found.pages + found.dropped:
+        page["source_type"] = source_type(page["url"], p.company, other_names)
     seen_titles: set = set()
     for page in found.pages:
         drop_reason(page, p, seen_titles, other_names)  # remember titles already kept
@@ -234,7 +341,6 @@ def recover(found: Research, p: Prospect, other_names: list[dict]) -> list[dict]
             still_dropped.append({**page, "dropped": reason})
         else:
             recovered.append({key: value for key, value in page.items() if key != "dropped"})
-    check_adverts(recovered)
     found.pages += recovered
     found.dropped = still_dropped
     return recovered
@@ -245,6 +351,8 @@ def refilter(saved: dict, p: Prospect) -> Research:
     found, seen = Research(failed=saved.get("failed") or {}), set()
     for page in saved["pages"] + saved["dropped"]:
         page = {key: value for key, value in page.items() if key not in ("dropped", "mentions")}
+        page.setdefault("source_type", source_type(page["url"], p.company))
+        page.setdefault("read_in_full", False)
         reason = drop_reason(page, p, seen)
         if reason:
             found.dropped.append({**page, "dropped": reason})

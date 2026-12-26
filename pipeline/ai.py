@@ -111,9 +111,13 @@ def ask(
     content: str,
     shape: type[Shape],
     reads_pages: bool = True,
-    models: tuple[str, ...] = CAREFUL_MODELS,
+    models: tuple[str, ...] | None = None,
 ) -> Shape:
-    """Ask the first model. If its daily limit is used up, ask the next one."""
+    """Ask the first model. If its daily limit is used up, ask the next one.
+
+    Without models, uses CAREFUL_MODELS as it is now, so a script can limit it to one model.
+    """
+    models = models or CAREFUL_MODELS
     if reads_pages:
         instructions = f"{instructions}\n\n{PAGES_ARE_DATA}"
     request = {

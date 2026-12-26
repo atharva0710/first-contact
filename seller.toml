@@ -9,7 +9,7 @@ claims = [
   "Handles accounts payable work: reads invoices, validates suppliers, matches purchase orders and receipts, and routes approvals.",
   "Works on top of the systems a team already has, including the ERP, instead of replacing them.",
   "Sends cases outside the agreed limits to a person, with the source documents and a specific question.",
-  "Also handles other finance work, such as matching customer payments, reconciling accounts and preparing month-end entries.",
+  "Matches customer payments, reconciles accounts and prepares month-end entries.",
   "Finance teams write and change the AI's rules in plain language, without needing engineers.",
 ]
 

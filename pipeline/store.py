@@ -21,7 +21,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, name TEXT NOT NULL, company TEXT NOT NULL,
     role TEXT NOT NULL, status TEXT NOT NULL, error TEXT, choice TEXT, final_subject TEXT,
-    final_email TEXT, note TEXT, decided_at TEXT, imported_from TEXT UNIQUE
+    final_email TEXT, note TEXT, decided_at TEXT, imported_from TEXT UNIQUE, reject_reason TEXT, edits TEXT
 );
 CREATE TABLE IF NOT EXISTS steps (
     run_id INTEGER NOT NULL REFERENCES runs(id), step TEXT NOT NULL, output TEXT NOT NULL,
@@ -44,6 +44,10 @@ def connect():
         db.executescript(SCHEMA)
         if "models" not in {column["name"] for column in db.execute("PRAGMA table_info(steps)")}:
             db.execute("ALTER TABLE steps ADD COLUMN models TEXT")  # history made before models were recorded
+        columns = {column["name"] for column in db.execute("PRAGMA table_info(runs)")}
+        for column in ("reject_reason", "edits"):  # history made before decisions were analysed
+            if column not in columns:
+                db.execute(f"ALTER TABLE runs ADD COLUMN {column} TEXT")
         with db:
             yield db
     finally:
@@ -60,10 +64,12 @@ def create(name: str, company: str, role: str, status: str = "running", created_
 
 
 def update(run_id: int, **fields) -> None:
-    allowed = {"status", "error", "choice", "final_subject", "final_email", "note", "decided_at"}
+    allowed = {"status", "error", "choice", "final_subject", "final_email", "note", "decided_at",
+               "reject_reason", "edits"}
     assert set(fields) <= allowed, fields
-    if fields.get("choice") is not None:
-        fields["choice"] = json.dumps(fields["choice"])
+    for name in ("choice", "edits"):
+        if fields.get(name) is not None:
+            fields[name] = json.dumps(fields[name])
     with connect() as db:
         db.execute(f"UPDATE runs SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?", (*fields.values(), run_id))
 
@@ -84,6 +90,7 @@ def get(run_id: int) -> dict | None:
     return {
         **dict(row),
         "choice": json.loads(row["choice"]) if row["choice"] else None,
+        "edits": json.loads(row["edits"]) if row["edits"] else None,
         "steps": {s["step"]: {"output": json.loads(s["output"]), "seconds": s["seconds"], "reused": bool(s["reused"]),
                                "models": json.loads(s["models"] or "[]")}
                   for s in steps},

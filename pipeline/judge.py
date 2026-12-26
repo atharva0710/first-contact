@@ -17,13 +17,18 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from pipeline import clock
 from pipeline.ai import ask
-from pipeline.extract import numbers
+from pipeline.extract import LINK, numbers
 from pipeline.research import Prospect
+from pipeline.sources import STRENGTH
 
 SELLER_FILE = Path(__file__).parent.parent / "seller.toml"
 
-WEIGHTS = {"role_relevance": 35, "seller_fit": 30, "recency": 20, "specificity": 15}
+WEIGHTS = {"role_relevance": 35, "seller_fit": 30, "recency": 15, "source": 10, "specificity": 10}
+# The most recency an event can get when we only know when an article about it was published. It is below
+# every rating a usable date can earn, so an unknown date always costs points.
+PUBLISHED_RECENCY_CAP = 1
 MINIMUM_HOOK_SCORE = 60
 STRICTNESS = ["hook", "background", "avoid"]
 
@@ -59,7 +64,15 @@ PART 2: write a short company picture.
 - why_this_person: 1 or 2 inferences about why someone in this role would care.
 - List the fact numbers behind every sentence.
 - Every inference must be worded cautiously, using "may", "might", "could" or "probably".
-- Do not use facts you marked "avoid". If there is too little to go on, write fewer sentences."""
+- Do not use facts you marked "avoid". If there is too little to go on, write fewer sentences.
+
+PART 3: check the fit. This only warns the rep, so do not let it change PART 1 or 2.
+- finance_buyer: true if this role buys or runs finance work: the titles in "buyers" or similar ones, such
+  as Group Financial Controller, Chief Accounting Officer or Treasurer.
+- may_compete: true if the prospect's company itself sells something that competes with what the seller
+  sells: AI agents, or finance or workflow automation. For this question only, you may also use your
+  general knowledge of what the company sells.
+- Give one short reason for each."""
 
 Rating = Literal[0, 1, 2, 3, 4, 5]
 
@@ -80,35 +93,54 @@ class Sentence(BaseModel):
     based_on: list[int] = Field(description="Fact numbers")
 
 
+class Fit(BaseModel):
+    finance_buyer: bool
+    buyer_reason: str
+    may_compete: bool
+    compete_reason: str
+
+
 class Judgments(BaseModel):
     judgments: list[Judgment]
     happening: list[Sentence]
     pressure: list[Sentence]
     why_this_person: list[Sentence]
+    fit: Fit
 
 
 def load_seller() -> dict:
     return tomllib.loads(SELLER_FILE.read_text())
 
 
-def age_in_days(fact: dict, today: date) -> int | None:
-    """Days since it happened, or since it was published if the event date is missing or in the future.
+def days_since(value: str | None, today: date) -> int | None:
+    """Days since a YYYY-MM-DD, YYYY-MM or past YYYY date. None if it is anything else or in the future.
 
     A bare past year counts as its last day, so "bought in 2025" is not made recent by a new article.
     """
-    for value in (fact["event_date"], fact["published"]):
-        if re.fullmatch(r"\d{4}", value or "") and int(value) < today.year:
-            value = f"{value}-12-31"
-        match = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", value or "")
-        if not match:
-            continue
-        try:
-            when = date(int(match[1]), int(match[2]), int(match[3] or 1))
-        except ValueError:
-            continue
-        if when <= today:
-            return (today - when).days
-    return None
+    if re.fullmatch(r"\d{4}", value or "") and int(value) < today.year:
+        value = f"{value}-12-31"
+    match = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", value or "")
+    if not match:
+        return None
+    try:
+        when = date(int(match[1]), int(match[2]), int(match[3] or 1))
+    except ValueError:
+        return None
+    return (today - when).days if when <= today else None
+
+
+def date_basis(fact: dict, today: date | None = None) -> str:
+    """"event" if we know when it happened, "published" if only the article's date, otherwise "none"."""
+    today = today or clock.today()
+    if days_since(fact.get("event_date"), today) is not None:
+        return "event"
+    return "none" if days_since(fact.get("published"), today) is None else "published"
+
+
+def age_in_days(fact: dict, today: date) -> int | None:
+    """Days since it happened, or since it was published if we don't know when it happened."""
+    days = days_since(fact.get("event_date"), today)
+    return days_since(fact.get("published"), today) if days is None else days
 
 
 def recency(days: int | None) -> int:
@@ -128,6 +160,8 @@ def limits(
         rules.append(("background", "describes a problem or pressure"))
     if fact["job_status"] and fact["job_status"] != "open":
         rules.append(("background", f"job advert is {fact['job_status']}"))
+    elif fact["category"] == "finance_hiring" and not fact["job_status"]:
+        rules.append(("background", "no open advert shows they are still hiring"))
     if days is None:
         rules.append(("background", "no reliable date"))
     elif days > 365:
@@ -137,6 +171,24 @@ def limits(
     if score < MINIMUM_HOOK_SCORE:
         rules.append(("background", f"score {score} is below {MINIMUM_HOOK_SCORE}"))
     return rules
+
+
+def without_links(text: str) -> str:
+    """The AI's explanations are shown to the rep, so a link planted in a page must not ride along."""
+    return "" if LINK.search(text) else text
+
+
+def fit_warnings(fit: Fit, role: str, company: str, seller: str) -> list[dict]:
+    """Warnings for the rep. They never change a fact's use, the draft or the status."""
+    warnings = []
+    if not fit.finance_buyer:
+        text = f'"{role}" may not be a finance buyer. {without_links(fit.buyer_reason)}'
+        warnings.append({"kind": "role", "text": text.strip()})
+    if fit.may_compete:
+        text = (f"{company} may sell something that competes with {seller}. {without_links(fit.compete_reason)} "
+                "This may rest on the AI's general knowledge, so check it.")
+        warnings.append({"kind": "competitor", "text": text})
+    return warnings
 
 
 def judge_fact(fact: dict, judgment: Judgment | None, claims: list[str], today: date) -> dict:
@@ -150,7 +202,10 @@ def judge_fact(fact: dict, judgment: Judgment | None, claims: list[str], today: 
         "seller_fit": judgment.seller_fit,
         "recency": recency(days),
         "specificity": judgment.specificity,
+        "source": STRENGTH.get(fact.get("source_type"), STRENGTH["other"]),
     }
+    if date_basis(fact, today) == "published":
+        ratings["recency"] = min(ratings["recency"], PUBLISHED_RECENCY_CAP)
     score = round(sum(WEIGHTS[name] * rating / 5 for name, rating in ratings.items()))
     number = judgment.best_claim
     claim = claims[number - 1] if number and 1 <= number <= len(claims) else None
@@ -161,7 +216,7 @@ def judge_fact(fact: dict, judgment: Judgment | None, claims: list[str], today: 
         "use": use,
         "score": score,
         "ratings": ratings,
-        "reason": judgment.reason,
+        "reason": without_links(judgment.reason),
         "limited_by": [why for _, why in rules],
         "claim": claim,
     }
@@ -191,11 +246,13 @@ def check_picture(answer: Judgments, facts: list[dict]) -> dict:
 
 
 def judge(p: Prospect, role: str, facts: list[dict], today: date | None = None) -> dict:
-    today = today or date.today()
+    today = today or clock.today()
     seller = load_seller()
     if not facts:
         empty = {"happening": [], "pressure": [], "why_this_person": [], "removed": []}
-        return {"facts": [], "best_hook": None, "picture": empty}
+        # No AI request is made, so say that the fit was not checked instead of staying silent.
+        unchecked = {"kind": "role", "text": "The fit was not checked, because no usable facts were found."}
+        return {"facts": [], "best_hook": None, "picture": empty, "fit_warnings": [unchecked]}
     shown = ("id", "statement", "category", "about", "event_date", "published", "job_status")
     content = json.dumps(
         {
@@ -207,6 +264,7 @@ def judge(p: Prospect, role: str, facts: list[dict], today: date | None = None) 
                 "strong_signals": seller["strong_signals"],
                 "weak_signals": seller["weak_signals"],
                 "blocked_topics": seller["blocked_topics"],
+                "buyers": seller["buyers"],
             },
             "prospect": {"name": p.name, "role": role, "company": p.company},
             "facts": [{key: fact[key] for key in shown} for fact in facts],
@@ -225,4 +283,5 @@ def judge(p: Prospect, role: str, facts: list[dict], today: date | None = None) 
         "facts": judged,
         "best_hook": hooks[0]["id"] if hooks else None,
         "picture": check_picture(answer, judged),
+        "fit_warnings": fit_warnings(answer.fit, role, p.company, seller["name"]),
     }

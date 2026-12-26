@@ -66,7 +66,7 @@ def test_emails_never_reach_the_ai():
 
 
 def fact(statement, quote, about="company", story=1):
-    return e.Fact(statement=statement, category="results", about=about, event_date=None, story=story, quote=quote)
+    return e.Fact(statement=statement, category="results", about=about, event_date=None, story=story, quote=quote, other_dates=[])
 
 
 @pytest.mark.parametrize(
@@ -103,3 +103,63 @@ def test_other_names_recover_pages_but_not_the_city():
 def test_contact_data_sites_are_dropped_even_if_they_name_the_person():
     contact = page(text="Priya Shah, Northwind Foods", url="https://www.rocketreach.co/priya")
     assert "contact details" in r.drop_reason(contact, PRIYA, set())
+
+
+PROFILE = "## M&A\n- California-PPE Recon, Inc. (2025-09-01): 5.50M USD"
+LETTER = "During the year, we acquired California PPE Recon, Inc. for the group."
+
+
+def acquisition(event_date=None, date="2025-09-01", quote="California-PPE Recon, Inc. (2025-09-01): 5.50M USD"):
+    return e.Fact(statement="It acquired California PPE Recon.", category="acquisition", about="company",
+                  event_date=event_date, story=1, quote="we acquired California PPE Recon, Inc.",
+                  other_dates=[e.OtherDate(story=2, date=date, quote=quote)])
+
+
+def dated_stories(profile=PROFILE):
+    return group_stories([
+        {**page(text=LETTER), "published": "2026-01-26", "source_type": "news"},
+        page(title="Lakeland profile", text=profile, url="https://b.com"),
+    ])
+
+
+@pytest.mark.parametrize(
+    "candidate, event_date, note",
+    [
+        (acquisition(), "2025-09-01", "another source"),
+        (acquisition(event_date="2026"), "2025-09-01", "disagree"),
+        (acquisition(date="2025"), "2025", "another source"),
+        (acquisition(date="2025-10-01"), None, None),  # that date is not in the quote
+        (acquisition(quote="California-PPE Recon was bought on 2025-09-01"), None, None),  # invented quote
+        (acquisition(event_date="2024-05"), None, None),  # the AI's own date is nowhere in its story
+    ],
+)
+def test_event_dates_need_evidence(candidate, event_date, note):
+    if candidate.event_date == "2024-05":
+        candidate.other_dates = []
+    [kept], _ = e.check([candidate], dated_stories())
+    assert kept["event_date"] == event_date
+    assert kept["date_note"] is None if note is None else note in kept["date_note"]
+    assert kept["source_type"] == "news"
+
+
+def test_a_vaguer_date_does_not_disagree():
+    stories = group_stories([page(text=LETTER + " It closed on September 1, 2025."), page(title="p", text="In 2025 they bought California PPE Recon.", url="https://b.com")])
+    candidate = acquisition(event_date="2025-09-01", date="2025", quote="In 2025 they bought California PPE Recon")
+    [kept], _ = e.check([candidate], stories)
+    assert kept["event_date"] == "2025-09-01" and kept["date_note"] is None
+
+
+@pytest.mark.parametrize(
+    "text, dates",
+    [
+        ("(2025-09-01): 5.50M", ["2025-09-01"]),
+        ("closed September 1, 2025", ["2025-09-01"]),
+        ("on 1st September 2025", ["2025-09-01"]),
+        ("in Sept 2025", ["2025-09"]),
+        ("Feb. 17, 2026", ["2026-02-17"]),
+        ("since 2020.", ["2020"]),
+        ("cost $2025 or 2,025 units, fiscal 2027 and FY2026", []),
+    ],
+)
+def test_dates_in(text, dates):
+    assert e.dates_in(text) == dates

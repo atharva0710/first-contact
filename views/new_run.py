@@ -4,20 +4,25 @@ import time
 
 import streamlit as st
 
-from pipeline import runner, store
-from views.components import badge, esc, show_next_action, show_notice, show_steps, when
+from pipeline import clock, runner, store
+from views.components import badge, day, esc, show_next_action, show_notice, show_steps, when
 
 REPLAY_SECONDS = 1.5  # per step
+TAVILY_CREDITS = 7  # for a new prospect: 6 searches, and about 1 to read the best pages in full
 
 show_notice()
 st.title("Who are you writing to?")
+if clock.is_fixed():
+    st.info(f"Test mode: today is fixed at {day(clock.today().isoformat())}, and saved responses are reused "
+            "however old they are.", icon=":material/event_busy:")
 
 with st.form("prospect", border=False):
     name, company, role = st.columns(3)
     name = name.text_input("Name", max_chars=80, placeholder="Calven Swinea")
     company = company.text_input("Company", max_chars=80, placeholder="Lakeland Fire + Safety")
     role = role.text_input("Role", max_chars=80, placeholder="CFO")
-    fresh = st.checkbox("Ignore saved responses", help="Asks every service again. Uses 6 Tavily credits and 3 careful Gemini requests. Each careful model allows about 20 a day.")
+    fresh = st.checkbox("Ignore saved responses", help=f"Asks every service again. Uses about {TAVILY_CREDITS} Tavily credits "
+                        "(searching and reading pages) and 3 careful Gemini requests. Each careful model allows about 20 a day.")
     submitted = st.form_submit_button("Start research", type="primary")
 
 if submitted:

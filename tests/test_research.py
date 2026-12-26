@@ -31,7 +31,13 @@ def replies(monkeypatch):
     return queue, calls
 
 
-def test_same_page_is_merged_and_keeps_both_snippets(monkeypatch):
+@pytest.fixture
+def no_full_text(monkeypatch):
+    """For tests about searching: reading full pages returns nothing."""
+    monkeypatch.setattr(r, "extract_pages", lambda *_: [])
+
+
+def test_same_page_is_merged_and_keeps_both_snippets(monkeypatch, no_full_text):
     def fake_search(params, _key):
         if params["query"].endswith("announces"):
             return [{"url": "https://a.com/x/", "title": "Northwind Foods grows", "content": "one", "published_date": None}]
@@ -113,13 +119,20 @@ def test_regional_copies_are_dropped_but_separate_adverts_are_kept():
         assert r.drop_reason(page("AP Clerk", found_by=["finance_jobs"], url=url), PRIYA, seen) is None
 
 
+def test_finance_systems_replaces_the_job_advert_search():
+    searches = r.build_searches(PRIYA)
+    assert len(searches) == 6 and "finance_jobs" not in searches
+    assert "ERP" in searches["finance_systems"]["query"]
+    assert "finance system" not in searches["challenges"]["query"]
+
+
 def test_challenges_search_covers_the_company_over_the_past_year():
     params = r.build_searches(PRIYA)["challenges"]
     assert '"Northwind Foods"' in params["query"] and "Priya" not in params["query"]
     assert params["topic"] == "news" and params["time_range"] == "year"
 
 
-def test_company_pages_that_do_not_name_the_person_are_kept(monkeypatch):
+def test_company_pages_that_do_not_name_the_person_are_kept(monkeypatch, no_full_text):
     found = {"url": "https://a.com/x", "title": "Northwind Foods buys a rival", "content": "News"}
     monkeypatch.setattr(r, "search", lambda params, _: [found] if params.get("topic") == "news" else [])
     found = r.research(PRIYA, "key")
@@ -133,7 +146,7 @@ def test_dropped_pages_keep_their_reason(monkeypatch):
     assert result.pages == [] and "share price" in result.dropped[0]["dropped"]
 
 
-def test_one_failed_search_keeps_the_rest_and_is_reported(monkeypatch):
+def test_one_failed_search_keeps_the_rest_and_is_reported(monkeypatch, no_full_text):
     def fake_search(params, _key):
         if "interview" in params["query"]:
             raise r.ResearchError("Tavily returned 500")
@@ -166,3 +179,128 @@ def test_saved_research_is_filtered_by_todays_rules():
     news = {"title": "Northwind names Priya Shah CFO", "url": "https://news.com/a", "text": "Northwind names Priya Shah as CFO", "found_by": ["identity"], "published": None}
     found = refilter({"pages": [contact, news], "dropped": []}, Prospect("Priya Shah", "Northwind", "CFO"))
     assert [page["title"] for page in found.pages] == [news["title"]] and len(found.dropped) == 1
+
+
+URL = "https://news.com/a"
+EXTRACT = "Northwind Foods is moving to a new finance system."
+FULL = (
+    "Home | Products | Careers\n"
+    "Northwind Foods said on Monday that it will replace its finance system across all sites.\n"
+    "The company expects the work to take eighteen months and to involve its finance team.\n"
+    "A spokesperson said the current tools could no longer keep up with the growth of the business.\n"
+)
+
+
+def one_page(monkeypatch, url=URL):
+    item = {"url": url, "title": "Northwind Foods replaces its finance system", "content": EXTRACT}
+    monkeypatch.setattr(r, "search", lambda *_: [item])
+
+
+def test_the_full_text_is_added_and_the_extract_is_kept(monkeypatch, replies):
+    queue, calls = replies
+    one_page(monkeypatch)
+    queue += [FakeResponse(200, [{"url": URL, "raw_content": FULL}])]
+    found = r.research(PRIYA, "key")
+    [kept] = found.pages
+    assert kept["read_in_full"] and found.failed == {}
+    assert "eighteen months" in kept["text"] and "Careers" not in kept["text"]
+    assert kept["text"].endswith(f"[...]\n{EXTRACT}")
+    assert calls == [{"urls": [URL], "extract_depth": "basic", "format": "text", "timeout": 30}]
+    r.research(PRIYA, "key")  # saved: no second request
+    assert len(calls) == 1
+
+
+def test_a_failed_extraction_keeps_the_extracts_and_says_why(monkeypatch, replies):
+    queue, _ = replies
+    one_page(monkeypatch)
+    queue += [FakeResponse(432)]
+    found = r.research(PRIYA, "key")
+    assert found.pages[0]["text"] == EXTRACT and not found.pages[0]["read_in_full"]
+    assert "432" in found.failed["full_text"]
+
+
+def test_no_readable_page_is_reported_and_not_saved(monkeypatch, replies):
+    queue, calls = replies
+    one_page(monkeypatch)
+    queue += [FakeResponse(200), FakeResponse(200)]
+    assert "could not read" in r.research(PRIYA, "key").failed["full_text"]
+    r.research(PRIYA, "key")
+    assert len(calls) == 2
+
+
+def test_one_unreadable_page_is_not_a_failure(monkeypatch, replies):
+    queue, _ = replies
+    items = [
+        {"url": f"https://news.com/{n}", "title": f"Northwind Foods opens site number {n}", "content": EXTRACT}
+        for n in ("one", "two")
+    ]
+    monkeypatch.setattr(r, "search", lambda *_: items)
+    queue += [FakeResponse(200, [{"url": "https://news.com/two", "raw_content": FULL}])]
+    found = r.research(PRIYA, "key")
+    assert [x["read_in_full"] for x in found.pages] == [False, True] and found.failed == {}
+
+
+def test_profile_and_video_pages_are_not_sent_for_reading(monkeypatch, replies):
+    _, calls = replies
+    one_page(monkeypatch, "https://linkedin.com/in/priya")
+    r.research(PRIYA, "key")
+    one_page(monkeypatch, "https://www.youtube.com/watch?v=1")
+    r.research(PRIYA, "key")
+    assert calls == []
+
+
+def candidate(number, title, **extra):
+    return {**page(title, url=f"https://news.com/{number}"), "source_type": "other", "published": None, **extra}
+
+
+def test_the_most_useful_pages_are_chosen_with_one_copy_of_each_story():
+    pages = [candidate(n, f"Northwind Foods opens depot number {n}") for n in range(8)]
+    named = candidate("p", "A talk about finance", text="Priya Shah of Northwind Foods")
+    wire = candidate("w", "Northwind Foods buys a bakery in Spain", source_type="press_release")
+    copy = candidate("c", "Northwind Foods buys a bakery in Spain")
+    chosen = r.choose_pages(pages + [copy, wire, named], PRIYA)
+    assert chosen[:2] == [named, wire]
+    assert len(chosen) == r.FULL_PAGES and copy not in chosen
+
+
+def test_long_pages_are_cut_and_other_stories_are_left_out():
+    line = "Northwind Foods reported higher sales for the year.\n"
+    assert len(r.clean_page(line * 500)) == r.MAX_PAGE_CHARS
+    cleaned = r.clean_page(line * 20 + "Related stories\nAnother company said it is closing three plants.")
+    assert "closing" not in cleaned
+    assert r.clean_page("[Menu](https://a.com)\n![logo](x.png)") == ""
+
+
+def test_an_old_saved_run_still_opens_and_gets_source_types():
+    advert = {
+        "url": "https://careers.northwindfoods.com/1", "title": "AP Clerk at Northwind Foods",
+        "text": "Northwind Foods", "published": None, "found_by": ["finance_jobs"], "job": {"status": "open"},
+    }
+    saved = {"pages": [advert, {**advert, "url": "https://careers.northwindfoods.com/2"}], "dropped": [], "failed": {}}
+    assert r.Research(**saved).pages
+    found = r.refilter(saved, PRIYA)
+    assert [(x["source_type"], x["read_in_full"]) for x in found.pages] == [("company", False)] * 2
+
+
+def test_learning_another_name_relabels_the_pages():
+    item = {**page("Northwind Foods grows", url="https://nwf.com/x"), "source_type": "other", "published": None}
+    found = r.Research(pages=[item])
+    r.recover(found, PRIYA, [{"name": "NWF", "could_mean_other": False}])
+    assert found.pages[0]["source_type"] == "company"
+
+
+def test_an_old_company_page_gives_way_to_recent_news():
+    old = candidate("o", "Northwind Foods finance open day", source_type="company", published="2023-03-01")
+    new = candidate("n", "Northwind Foods opens a new depot", source_type="news", published=r.clock.today().isoformat())
+    assert r.choose_pages([old, new], PRIYA) == [new, old]
+
+
+def test_removed_lines_leave_a_gap_and_speakers_are_kept():
+    page = (
+        "We expect the new system to go live in June.\nMenu\nLogin\nSam Lee, Contoso\n"
+        "We are closing three of our plants this year."
+    )
+    assert r.clean_page(page) == (
+        "We expect the new system to go live in June.\n[...]\nSam Lee, Contoso\n"
+        "We are closing three of our plants this year."
+    )

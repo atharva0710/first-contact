@@ -7,9 +7,12 @@ import re
 from email.utils import parsedate_to_datetime
 
 from pipeline.names import simplify
+from pipeline.sources import STRENGTH
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 GAP = "[...]"  # marks where the search engine skipped part of a page
+# What our story separator is made of. Pages may not contain it.
+SEPARATOR_LIKE = re.compile(r"[=\uff1d\u2550](\s*[=\uff1d\u2550])+")
 
 
 def iso_date(value: str | None) -> str | None:
@@ -30,7 +33,10 @@ def headline(title: str) -> str:
 
 
 def group_stories(pages: list[dict]) -> list[dict]:
-    """Copies share a headline of five or more words. Shorter titles and adverts stay separate."""
+    """Copies share a headline of five or more words. Shorter titles and adverts stay separate.
+
+    Within a story the strongest source comes first, so it is the one a quote is credited to.
+    """
     groups: dict[str, list[dict]] = {}
     for page in pages:
         key = headline(page["title"])
@@ -39,6 +45,7 @@ def group_stories(pages: list[dict]) -> list[dict]:
         groups.setdefault(key, []).append(page)
     stories = []
     for number, copies in enumerate(groups.values(), start=1):
+        copies.sort(key=lambda page: -STRENGTH[page.get("source_type", "other")])
         dates = sorted(filter(None, (iso_date(page["published"]) for page in copies)))
         stories.append(
             {
@@ -53,15 +60,21 @@ def group_stories(pages: list[dict]) -> list[dict]:
 
 
 def as_text(stories: list[dict]) -> str:
-    """What the AI reads. Email addresses are removed: we never need them."""
+    """What the AI reads. Email addresses are removed: we never need them.
+
+    Pages are written by strangers, so text that looks like our story separator is weakened, and a
+    title is kept to one line. Only punctuation changes, so quotes still match the saved text.
+    """
     parts = []
     for story in stories:
         passages = dict.fromkeys(page["text"].strip() for page in story["pages"])
+        title = SEPARATOR_LIKE.sub("-", " ".join(story["title"].split()))
+        body = SEPARATOR_LIKE.sub("-", f"\n{GAP}\n".join(passages))
         advert = f"\nJob advert status: {story['job']['status']}" if story["job"] else ""
         parts.append(
-            f"=== STORY {story['id']} ===\nTitle: {story['title']}\n"
+            f"=== STORY {story['id']} ===\nTitle: {title}\n"
             f"Published: {story['published'] or 'unknown'}{advert}\n"
-            + EMAIL.sub("[email removed]", f"\n{GAP}\n".join(passages))
+            + EMAIL.sub("[email removed]", body)
         )
     return "\n\n".join(parts)
 

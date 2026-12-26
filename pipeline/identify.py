@@ -3,12 +3,13 @@
 The AI lists who it finds, with quotes. Code checks the quotes and makes the decision.
 """
 
-from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from pipeline import clock
 from pipeline.ai import ask
+from pipeline.extract import PLANTED
 from pipeline.names import mentions, short_company, simplify
 from pipeline.research import Prospect
 from pipeline.stories import as_text, find_quote, group_stories
@@ -51,7 +52,9 @@ def decide(findings: Findings, stories: list[dict], p: Prospect) -> dict:
     by_id = {story["id"]: story for story in stories}
 
     def source(item) -> dict | None:
-        return find_quote(item.quote, by_id[item.story]) if item.story in by_id else None
+        page = find_quote(item.quote, by_id[item.story]) if item.story in by_id else None
+        # A page with text aimed at an AI is not trusted to say who works where.
+        return None if page and PLANTED.search(f"{page['title']} {page['text']}") else page
 
     people = [
         {**person.model_dump(), "url": page["url"]}
@@ -88,6 +91,6 @@ def identify(p: Prospect, pages: list[dict]) -> dict:
     if not any(mentions(p.name, f"{page['title']} {page['text']}") for page in pages):
         return decide(Findings(people=[], other_company_names=[]), stories, p)
     content = (
-        f"Today: {date.today()}\nProspect: {p.name}, {p.role} at {p.company}\n\n{as_text(stories)}"
+        f"Today: {clock.today()}\nProspect: {p.name}, {p.role} at {p.company}\n\n{as_text(stories)}"
     )
     return decide(ask(INSTRUCTIONS, content, Findings), stories, p)

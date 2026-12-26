@@ -1,5 +1,5 @@
 """Add the runs made from the command line to the app's history. Running it again refreshes them,
-but keeps your decisions.
+but leaves alone any run you have made a decision on or written a new draft for.
 
 They are real results of this pipeline. The app marks them as imported, because no step times were kept.
 """
@@ -24,7 +24,12 @@ def main() -> None:
         try:
             run_id = store.create(**saved["prospect"], status=status, created_at=made, imported_from=path.name)
         except sqlite3.IntegrityError:
-            run_id = next(run["id"] for run in store.every_run() if run["imported_from"] == path.name)
+            run = next(run for run in store.every_run() if run["imported_from"] == path.name)
+            redrafted = run["steps"].get("draft", {}).get("output", {}).get("earlier")
+            if run["decided_at"] or run["choice"] or redrafted:
+                print(f"Left as it is: {run['name']} (you have worked on it)")
+                continue
+            run_id = run["id"]
         prospect = Prospect(**saved["prospect"])
         found = vars(refilter(research, prospect))
         steps = {"research": json.loads(json.dumps(found)), "identify": saved["identity"]}

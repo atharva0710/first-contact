@@ -7,14 +7,14 @@ A failed draft is rewritten once. If it still fails, the rep sees the problems.
 
 import json
 import re
-from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from pipeline import clock
 from pipeline.ai import FAST_MODELS, ask
-from pipeline.extract import numbers
-from pipeline.judge import CAUTIOUS, SENSITIVE, age_in_days, load_seller
+from pipeline.extract import LINK, numbers
+from pipeline.judge import CAUTIOUS, SENSITIVE, age_in_days, date_basis, load_seller
 from pipeline.names import simplify
 from pipeline.research import Prospect
 
@@ -38,6 +38,24 @@ SAYS_THEY_SAID = re.compile(
     re.IGNORECASE,
 )
 
+OLD_NEWS_DAYS = 90
+PRESENT_TENSE = re.compile(
+    r"\b(?:right now|currently|at the moment|these days|at present|presently)\b"
+    r"|\b(?:as|while|now that) (?:you(?:'re| are)|your team(?:'s| is)) \w+ing\b"
+    r"|\byou(?:'re| are) (?:leading|integrating|implementing|rolling out|migrating|expanding|hiring|absorbing|onboarding)\b",
+    re.IGNORECASE,
+)
+VAGUE_AMOUNTS = re.compile(
+    r"\b(?:a few|a couple|a handful|a number of|several|multiple|numerous)\b(?! (?:of )?(?:minutes|words|lines)\b)",
+    re.IGNORECASE,
+)
+ABOUT_OTHERS = re.compile(r"\b(?:many|most|teams|companies|businesses|people)\b", re.IGNORECASE)
+# Our claims name no customers and promise nothing, so an email must not either.
+SELLER_PROOF = re.compile(
+    r"\b(?:our|zamp(?:'s)?) (?:customers|clients)\b|\b(?:teams|companies) like yours\b|\bguarantee\w*", re.IGNORECASE
+)
+BARE_DOMAIN = re.compile(r"\b[\w-]+\.(?:com|net|org|io|ai|co|example|info|xyz|ly|me)\b", re.IGNORECASE)
+
 WRITER = """You write a first email from a sales rep at the seller to a finance leader. It should sound
 like a thoughtful person talking to another: plain, specific and brief. Use contractions.
 
@@ -60,8 +78,10 @@ Honesty:
   deal with, and do not pretend to have researched them.
 - "our_guesses" are inferences to help you choose an angle. You may use one, reworded cautiously with
   "may", "might", "could" or "probably". Never repeat any figure, problem or event that appears only there.
-- Respect "hook_age". If the hook is more than 3 months old, make its date clear and do not imply that it is
-  still true today: "you were leading", not "you're leading".
+- Respect "hook_age". If the hook is more than 3 months old or its event date is unknown, make clear it is
+  past news: "you were leading", not "you're leading", and no "right now" or "currently".
+- If the event date is unknown, say when you read it or when it was published, never that it happened then.
+- No vague amounts such as "a few" or "several" about them. Copy the exact figure or give no amount.
 - The people who handle exceptions are the customer's own team, never the seller's.
 - Do not exaggerate or add to the seller claim. No customer names, results, numbers or promises.
 - No flattery, no congratulations on anything more than 2 months old, no buzzwords, no exclamation marks.
@@ -88,6 +108,7 @@ supported:
 - about_seller: true only if "seller_claims" says it, without exaggeration. Results and customers that are
   not listed there are never supported.
 - Something published over 3 months ago must be worded as past or dated, not as true today.
+- If a fact's event date is unknown, the email may say when it was read or published, not when it happened.
 - guess: true if it is a reasonable possibility given the allowed facts.
 - general: true if it is modest and widely accepted.
 - courtesy: true.
@@ -127,6 +148,15 @@ def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.?!])\s+|\n+", text) if simplify(s)]
 
 
+def statements_about_them(text: str) -> list[str]:
+    """Sentences that may say something about the prospect: not questions, not general remarks."""
+    return [
+        s for s in sentences(text)
+        if not s.rstrip().endswith("?")
+        and (re.search(r"\byou(?:r|'re|'ve)?\b", s, re.IGNORECASE) or not ABOUT_OTHERS.search(s))
+    ]
+
+
 def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
     """Checks that need no AI."""
     text = f"{email.subject}\n{email.body}"
@@ -143,6 +173,18 @@ def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
     for word in dict.fromkeys(match[0].casefold() for match in AMOUNT_WORDS.finditer(text)):
         if word not in known:
             problems.append(f'Uses the amount "{word}", which is not in the hook. Leave it out or copy the exact figure.')
+    if hook:
+        about_them = "\n".join(statements_about_them(text.replace("’", "'")))
+        today = clock.today()
+        old = date_basis(hook, today) != "event" or age_in_days(hook, today) > OLD_NEWS_DAYS
+        if old and (match := PRESENT_TENSE.search(about_them)):
+            problems.append(f'Says "{match[0]}", but the news is old or its date is unknown. Write it as past news.')
+        source = simplify(f"{hook['statement']} {hook['quote']}")
+        for phrase in dict.fromkeys(match[0].casefold() for match in VAGUE_AMOUNTS.finditer(about_them)):
+            if f" {phrase} " not in f" {source} ":
+                problems.append(f'Uses the vague amount "{phrase}", which is not in the hook.')
+    if match := SELLER_PROOF.search(text.replace("’", "'")):
+        problems.append(f'Says "{match[0]}". Our claims include no customers, results or promises.')
     said_it = hook is not None and hook["category"] == "own_words" and hook["about"] == "person"
     if not said_it and (match := SAYS_THEY_SAID.search(text.replace("’", "'"))):
         problems.append(f'Says "{match[0]}", but the source does not quote them. Write "I read that" instead.')
@@ -152,7 +194,8 @@ def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
         problems.append(f'Mentions a sensitive topic: "{match[0]}".')
     if text.count("?") != 1:
         problems.append("Should ask exactly one question.")
-    if re.search(r"https?://|www\.|\[|\{", text):
+    domains = [d for d in BARE_DOMAIN.findall(text) if d.casefold() not in allowed.casefold()]
+    if LINK.search(text) or domains or re.search(r"\[|\{", text):
         problems.append("Contains a link or an unfilled placeholder.")
     return problems
 
@@ -184,11 +227,14 @@ def review_problems(email: Email, review: Review, hidden: dict[int, dict]) -> li
 def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, facts: list[dict]) -> tuple[list[str], list[dict]]:
     """Return (problems, the checker's claim list)."""
     hidden = {fact["id"]: fact for fact in facts if fact["use"] != "hook"}
+    allowed = [f"{p.name} is {role} at {p.company}."]
+    if hook:
+        when = hook["event_date"] if date_basis(hook) == "event" else "unknown"
+        allowed.append(f"{hook['statement']} Source, published {hook['published']}, event date {when}: {hook['quote']}")
     content = {
-        "today": date.today().isoformat(),
+        "today": clock.today().isoformat(),
         "email": email.model_dump(),
-        "allowed_facts": [f"{p.name} is {role} at {p.company}."]
-        + ([f"{hook['statement']} Source, published {hook['published']}: {hook['quote']}"] if hook else []),
+        "allowed_facts": allowed,
         "seller_claims": [load_seller()["one_liner"], claim],
         "must_not_mention": {number: fact["statement"] for number, fact in hidden.items()},
     }
@@ -197,20 +243,30 @@ def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, f
     return problems, [item.model_dump() for item in review.claims]
 
 
-def write(p: Prospect, role: str, judged: dict) -> dict:
-    """Write and check the email. status is "ready", "low_confidence" or "needs_attention"."""
+def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> dict:
+    """Write and check the email. status is "ready", "low_confidence" or "needs_attention".
+
+    hook_id is the rep's choice of hook. None means the best one.
+    """
     seller = load_seller()
     facts = judged["facts"]
-    hook = next((fact for fact in facts if fact["id"] == judged["best_hook"]), None)
+    wanted = judged["best_hook"] if hook_id is None else hook_id
+    hook = next((fact for fact in facts if fact["id"] == wanted and fact["use"] == "hook"), None)
+    if hook_id is not None and hook is None:
+        raise ValueError(f"Fact {hook_id} is not a hook.")
     claim = hook["claim"] if hook else seller["claims"][0]
     guesses = [s["text"] for part in ("pressure", "why_this_person") for s in judged["picture"][part]]
-    days = age_in_days(hook, date.today()) if hook else None
+    today = clock.today()
+    days = age_in_days(hook, today) if hook else None
+    age = f"about {max(1, round(days / 30))} month(s)" if days is not None else None
+    if hook and date_basis(hook, today) != "event":
+        age = f"event date unknown; published {age} ago" if age else "event date unknown"
     brief = {
-        "today": date.today().isoformat(),
+        "today": today.isoformat(),
         "to": {"name": p.name, "role": role, "company": p.company},
         "hook": {"fact": hook["statement"], "source_quote": hook["quote"], "published": hook["published"]} if hook else None,
         "prospect_said_it": bool(hook and hook["category"] == "own_words" and hook["about"] == "person"),
-        "hook_age": f"about {max(1, round(days / 30))} month(s)" if days is not None else None,
+        "hook_age": age,
         "seller": {"name": seller["name"], "what_it_is": seller["one_liner"], "claim": claim},
         "our_guesses": guesses if hook else [],
     }

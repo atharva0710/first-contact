@@ -106,3 +106,62 @@ def test_no_hook_gives_a_low_confidence_draft(monkeypatch):
     judged = {**JUDGED, "facts": [LOSS], "best_hook": None}
     result, sent = run(monkeypatch, [email, approve(email)], judged)
     assert result["status"] == "low_confidence" and sent[0][1]["hook"] is None
+
+
+CLOSING = "Does your team currently use any automation?"
+
+
+def draft_about(sentence, closing=CLOSING):
+    return GOOD.model_copy(update={"body": f"{sentence} {PAD}{closing}"})
+
+
+@pytest.mark.parametrize(
+    "sentence, published, event, flagged",
+    [
+        ("I read that you were leading an ERP move, so your close is complex right now.", "2026-02-17", None, True),
+        ("As you're integrating the bakeries, the close gets harder.", "2026-02-17", "2026-02-17", True),
+        ("You're leading the ERP move.", "2026-11-20", None, True),  # recent article, event date unknown
+        ("Your close is complex right now.", "2026-11-20", "2026-11-20", False),
+        ("Many finance teams currently close by hand.", "2026-02-17", None, False),
+        ("I read that you were leading an ERP move.", "2026-02-17", None, False),
+    ],
+)
+def test_present_tense_about_old_news(monkeypatch, sentence, published, event, flagged):
+    monkeypatch.setenv("TEST_TODAY", "2026-12-25")
+    hook = {**HOOK, "published": published, "event_date": event}
+    problems = d.rule_problems(draft_about(sentence), hook, CLAIM)
+    assert any("past news" in p for p in problems) == flagged
+
+
+@pytest.mark.parametrize(
+    "sentence, flagged",
+    [
+        ("You brought in a few new bakeries.", True),
+        ("I saw several deals there.", True),
+        ("Many finance teams juggle multiple systems.", False),
+        ("I'd like a few minutes of your time.", False),
+    ],
+)
+def test_vague_amounts(sentence, flagged):
+    problems = d.rule_problems(draft_about(sentence), HOOK, CLAIM)
+    assert any("vague amount" in p for p in problems) == flagged
+    assert not any("vague" in p for p in d.rule_problems(draft_about(sentence), None, CLAIM))
+
+
+def test_the_rep_can_choose_another_hook(monkeypatch):
+    other = {**HOOK, "id": 3, "url": "https://c.com"}
+    judged = {**JUDGED, "facts": [HOOK, other, LOSS]}
+    replies = [GOOD, approve(GOOD)]
+    monkeypatch.setattr(d, "ask", lambda i, c, shape, **_: (
+        d.Written(subject=replies[0].subject, paragraphs=[replies.pop(0).body]) if shape is d.Written else replies.pop(0)))
+    result = d.write(PRIYA, "CFO", judged, hook_id=3)
+    assert result["hook"] == 3 and result["source"] == "https://c.com"
+    for bad in (2, 99):
+        with pytest.raises(ValueError):
+            d.write(PRIYA, "CFO", judged, hook_id=bad)
+
+
+def test_the_writer_is_told_when_the_event_date_is_unknown(monkeypatch):
+    _, sent = run(monkeypatch, [GOOD, approve(GOOD)])
+    assert "event date unknown" in sent[0][1]["hook_age"]
+    assert "event date unknown" in sent[1][1]["allowed_facts"][1]

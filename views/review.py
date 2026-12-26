@@ -1,26 +1,75 @@
 """Read the draft beside its evidence, edit it, and decide."""
 
+from functools import partial
+
 import streamlit as st
 
 from pipeline import runner, store
 from pipeline.ai import AIError
 from pipeline.draft import Email, check
+from pipeline.edits import compare
 from pipeline.judge import load_seller
-from views.components import (badge, best_hook, day, esc, link, show_backup_note, show_judge, show_notice, show_picture, site, when)
+from views.components import (badge, esc, fact_date, hook_in_use, link, show_backup_note, show_fit_warnings, show_judge,
+                              show_notice, show_picture, site, source_label, when)
 
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
+REASONS = ["Wrong person", "Weak hook", "Something is untrue", "Sounds generic", "Not a good fit", "Other"]
 
 
-def decide(run_id: int, decision: str, note: str | None) -> None:
-    store.update(run_id, status=decision, decided_at=store.now(), note=note,
-                 final_subject=st.session_state[f"subject{run_id}"], final_email=st.session_state[f"email{run_id}"])
+def version_of(draft: dict) -> int:
+    """0 for the first draft, 1 after one redraft. Each version gets its own boxes on screen."""
+    return len(draft.get("earlier", []))
+
+
+def decide(run_id: int, version: int, decision: str, note: str | None, reason: str | None = None) -> None:
+    run = store.get(run_id)
+    draft = run["steps"]["draft"]["output"]
+    if run["status"] not in store.TO_REVIEW or runner.redrafting(run_id) or version_of(draft) != version:
+        st.session_state.notice = "This draft has changed. Look again before deciding."
+        return
+    subject, text = st.session_state[f"subject{run_id}-{version}"], st.session_state[f"email{run_id}-{version}"]
+    store.update(run_id, status=decision, decided_at=store.now(), note=note, error=None,
+                 final_subject=subject, final_email=text, reject_reason=reason,
+                 edits=compare(draft["subject"], draft["email"], subject, text))
     st.session_state.pop("review_id", None)
     st.session_state.notice = "Draft approved. Find it on the dashboard." if decision == "approved" else "Draft rejected."
 
 
+def use_hook(run_id: int, draft: dict, hook_id: int) -> None:
+    version = version_of(draft)
+    subject, text = st.session_state[f"subject{run_id}-{version}"], st.session_state[f"email{run_id}-{version}"]
+    if not runner.redraft(run_id, hook_id):
+        st.session_state.notice = "Another run is in progress. Try again when it finishes."
+    elif (subject, text) != (draft["subject"], draft["email"]):
+        st.session_state[f"kept{run_id}"] = {"version": version, "subject": subject, "text": text}
+
+
+@st.fragment(run_every=1)
+def wait_for_redraft(run_id: int) -> None:
+    if not runner.redrafting(run_id):
+        st.rerun()  # finished: show the whole screen again
+    st.status("Writing and checking a new draft. The one below stays until it is ready.", state="running")
+
+
+def show_earlier(run_id: int, draft: dict, facts: list[dict]) -> None:
+    kept = st.session_state.get(f"kept{run_id}")
+    if kept and kept["version"] < version_of(draft):
+        st.info("You had unsaved edits to an earlier draft. They are kept here so you can copy them.")
+        st.code(f"Subject: {kept['subject']}\n\n{kept['text']}", language=None, wrap_lines=True)
+    if not draft.get("earlier"):
+        return
+    with st.expander(f"Earlier drafts ({version_of(draft)})"):
+        for old in reversed(draft["earlier"]):
+            hook = next((f for f in facts if f["id"] == old.get("hook")), None)
+            st.markdown(f"**Hook:** {esc(hook['statement']) if hook else 'none'}")
+            st.code(f"Subject: {old['subject']}\n\n{old['email']}", language=None, wrap_lines=True)
+            for problem in old.get("problems", []):
+                st.markdown(f"- :red[Problem:] {esc(problem)}")
+
+
 def recheck(run: dict, subject: str, text: str) -> None:
-    hook = best_hook(run)
+    hook = hook_in_use(run)
     claim = hook["claim"] if hook else load_seller()["claims"][0]
     body = "\n\n".join(p for p in text.split("\n\n") if not p.startswith(("Hi ", "Best,")))
     with st.spinner("Checking your version"):
@@ -30,10 +79,12 @@ def recheck(run: dict, subject: str, text: str) -> None:
         except AIError as error:
             st.error(esc(error))
             return
-    st.session_state[f"checked{run['id']}"] = {"subject": subject, "text": text, "problems": problems, "claims": claims}
+    st.session_state[f"checked{run['id']}"] = {"version": version_of(run["steps"]["draft"]["output"]),
+                                                "subject": subject, "text": text, "problems": problems, "claims": claims}
 
 
 show_notice()
+working = runner.active()  # read before the runs, so a redraft that finishes meanwhile still refreshes the screen
 waiting = [run for run in store.every_run() if run["status"] in store.TO_REVIEW]
 st.title("Review drafts")
 if not waiting:
@@ -50,17 +101,25 @@ run_id = st.selectbox(f"{len(ids)} waiting", ids, index=ids.index(wanted) if wan
 st.session_state.review_id = run_id
 run = next(run for run in waiting if run["id"] == run_id)
 draft = run["steps"]["draft"]["output"]
-hook = best_hook(run)
+judged = run["steps"]["judge"]["output"]
+hook = hook_in_use(run)
+version = version_of(draft)
+busy = bool(working.get("redraft")) and working.get("run_id") == run_id
 
 show_backup_note(run)
+show_fit_warnings(judged)
+if busy:
+    wait_for_redraft(run_id)
+elif run["error"]:
+    st.error(f"**The new draft was not written.** Your earlier draft is unchanged. {esc(run['error'])}")
 email, evidence = st.columns([6, 5], gap="large")
 with email:
     state = st.empty()
-    subject = st.text_input("Subject", draft["subject"], key=f"subject{run_id}")
-    text = st.text_area("Email", draft["email"], height=400, key=f"email{run_id}")
-    edited = (subject, text) != (draft["subject"], draft["email"])
+    subject = st.text_input("Subject", draft["subject"], key=f"subject{run_id}-{version}", disabled=busy)
+    text = st.text_area("Email", draft["email"], height=400, key=f"email{run_id}-{version}", disabled=busy)
+    edited = compare(draft["subject"], draft["email"], subject, text)["changed"]
     checked = st.session_state.get(f"checked{run_id}")
-    current = checked if checked and (checked["subject"], checked["text"]) == (subject, text) else None
+    current = checked if checked and (checked["version"], checked["subject"], checked["text"]) == (version, subject, text) else None
     result = current or draft
     with state:
         if edited and not current:
@@ -77,13 +136,20 @@ with email:
         note = f"Approved with {count} known problem{'s' if count > 1 else ''}."
     if edited and not current:
         st.warning("You've changed the draft, so the evidence beside it may not match. Check your version before approving.")
-    approve, reject, again = st.columns(3)
-    approve.button("Approve", type="primary", on_click=decide, args=(run_id, "approved", note), width="stretch")
-    reject.button("Reject", on_click=decide, args=(run_id, "rejected", None), width="stretch")
-    if again.button("Check my edits", disabled=not edited, width="stretch"):
+    approve, again = st.columns(2)
+    approve.button("Approve", type="primary", on_click=decide, args=(run_id, version, "approved", note),
+                   width="stretch", disabled=busy)
+    if again.button("Check my edits", disabled=busy or not edited, width="stretch"):
         recheck(run, subject, text)
         st.rerun()
     st.caption("Approving saves this version. It does not send anything.")
+    with st.container(border=True):
+        st.markdown("**Or reject it.** One click on a reason rejects the draft.")
+        columns = st.columns(3)
+        for number, reason in enumerate(REASONS):
+            columns[number % 3].button(reason, on_click=decide, args=(run_id, version, "rejected", None, reason),
+                                       width="stretch", disabled=busy, key=f"reject{number}")
+    show_earlier(run_id, draft, judged["facts"])
 
 with evidence:
     if result["problems"]:
@@ -92,7 +158,8 @@ with evidence:
         st.warning("**No strong hook was found.** This is an honest, general email. Consider skipping this prospect.")
     if hook:
         st.subheader("Why this hook")
-        st.markdown(f"{esc(hook['reason'])}\n\n> {esc(hook['quote'])}\n\n{link(hook['url'], site(hook['url']))}, {day(hook['published'])}. Scored {hook['score']} of 100.")
+        st.markdown(f"{esc(hook['reason'])}\n\n> {esc(hook['quote'])}\n\n{link(hook['url'], site(hook['url']))}, "
+                    f"{source_label(hook, run['company'])}. Scored {hook['score']} of 100.  \n{esc(fact_date(hook))}")
     st.subheader("Every claim in the email")
     if edited and not current:
         st.caption("These are for the original draft.")
@@ -102,6 +169,7 @@ with evidence:
 
 st.divider()
 st.header("What we know, and how it may be used")
-show_judge(run["steps"]["judge"]["output"])
+show_judge(judged, run["company"], draft.get("hook", judged["best_hook"]),
+           use_hook=partial(use_hook, run_id, draft), busy=busy)
 st.header("The company picture")
-show_picture(run["steps"]["judge"]["output"]["picture"])
+show_picture(judged["picture"])

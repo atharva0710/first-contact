@@ -1,13 +1,16 @@
 """Open each screen without a browser. No Tavily or Gemini calls."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from pipeline import runner, store
-from views.components import esc, link
+from pipeline import runner, sources, store
+from pipeline.ai import AIError
+from views.components import esc, fact_date, link, with_known_names
 
 ROOT = Path(__file__).parent.parent
 FACT = {"id": 1, "use": "hook", "score": 88, "ratings": {"recency": 5}, "reason": "Good reason", "limited_by": [], "claim": "c",
@@ -62,6 +65,157 @@ def test_empty_screens_open(name):
 def test_screens_open_with_runs(name):
     add(), add("needs_you", "changed_job", "identify"), add("failed", stop_after="research")
     open_page(name)
+
+
+def texts(app):
+    kinds = (app.markdown, app.warning, app.info, app.error, app.caption, app.code, app.subheader)
+    return "\n".join(str(element.value) for kind in kinds for element in kind)
+
+
+def two_hooks(run_id, **judged):
+    other = {**FACT, "id": 2, "statement": "It opened a plant.", "reason": "Second reason", "claim": "c2",
+             "event_date": "2026-09", "source_type": "filing", "url": "https://c.com"}
+    store.save_step(run_id, "judge", {**store.get(run_id)["steps"]["judge"]["output"], "facts": [FACT, other], **judged})
+
+
+def redraft_now(monkeypatch, problem=None):
+    """Run the redraft at once instead of in the background."""
+    def write(p, role, judged, hook_id):
+        if problem:
+            raise AIError(problem)
+        return {**DRAFT, "subject": "Plant", "email": "Hi Priya,\n\nA new one.\n\nBest,\n[Your name]", "hook": hook_id}
+
+    def redraft(run_id, hook_id):
+        runner.rewrite(run_id, hook_id)
+        runner._active.clear()
+        return True
+
+    monkeypatch.setattr(runner, "write", write)
+    monkeypatch.setattr(runner, "redraft", redraft)
+
+
+def test_using_another_hook_shows_the_new_draft_and_keeps_the_old_one(monkeypatch):
+    run_id = add()
+    two_hooks(run_id)
+    redraft_now(monkeypatch)
+    app = open_page("review.py")
+    assert "Used in this draft" in texts(app)
+    app.text_input[0].set_value("My unsaved words").run()
+    button(app, "Use this hook").click().run()
+    assert not app.exception
+    assert app.text_input[0].value == "Plant" and "A new one." in app.text_area[0].value
+    shown = texts(app)
+    assert "Second reason" in shown and "My unsaved words" in shown and "Subject: Subject" in shown
+    assert app.expander[0].label == "Earlier drafts (1)"
+    dashboard = open_page("dashboard.py")
+    assert list(dashboard.dataframe[0].value["Hook"]) == ["It opened a plant."]
+    button(app, "Approve").click().run()
+    assert store.get(run_id)["final_subject"] == "Plant" and not store.get(run_id)["edits"]["changed"]
+
+
+def test_a_failed_redraft_keeps_the_draft_and_the_edits(monkeypatch):
+    run_id = add()
+    two_hooks(run_id)
+    redraft_now(monkeypatch, "Today's limit is used up")
+    app = open_page("review.py")
+    app.text_input[0].set_value("My unsaved words").run()
+    button(app, "Use this hook").click().run()
+    assert app.text_input[0].value == "My unsaved words"
+    assert "limit is used up" in app.error[0].value
+    assert store.get(run_id)["status"] == "ready"
+
+
+def test_a_draft_being_rewritten_is_locked_and_edits_survive(monkeypatch):
+    run_id = add()
+    app = open_page("review.py")
+    app.text_input[0].set_value("My unsaved words").run()
+    monkeypatch.setattr(runner, "_active", {"run_id": run_id, "step": "draft", "since": time.time(), "redraft": True})
+    app.run()
+    assert button(app, "Approve").disabled and button(app, "Weak hook").disabled and app.text_input[0].disabled
+    runner._active.clear()  # the redraft failed, so the same draft is shown again
+    app.run()
+    assert not app.text_input[0].disabled and app.text_input[0].value == "My unsaved words"
+
+
+def test_one_click_rejects_with_a_reason_and_the_dashboard_sums_up():
+    run_id = add()
+    app = open_page("review.py")
+    app.text_input[0].set_value("Better subject").run()
+    button(app, "Sounds generic").click().run()
+    run = store.get(run_id)
+    assert run["status"] == "rejected" and run["reject_reason"] == "Sounds generic"
+    assert run["edits"]["added"] == ["Better subject"] and run["edits"]["removed"] == ["Subject"]
+    old = add("approved")  # decided before edits were recorded
+    store.update(old, final_subject="s", final_email="e", decided_at=store.now())
+    app = open_page("dashboard.py")
+    summary = texts(app)
+    assert "1 rejected" in summary and "Sounds generic" in summary and "0 approved unchanged" in summary
+    assert "1 approved, edits not recorded" in summary
+
+
+def test_warnings_source_types_and_dates_are_shown():
+    run_id = add()
+    two_hooks(run_id, fit_warnings=[{"kind": "role", "text": "Not a finance buyer."}])
+    research = store.get(run_id)["steps"]["research"]["output"]
+    research["pages"][0]["read_in_full"] = True
+    research["failed"] = {"full_text": "No credits left"}
+    store.save_step(run_id, "research", research)
+    app = open_page("review.py")
+    assert any("Not a finance buyer" in w.value for w in app.warning)
+    shown = texts(app)
+    assert "Happened Sep 2026" in shown and "Event date unknown, article from 20 Nov 2026" in shown
+    assert sources.LABELS["filing"] in shown and sources.LABELS[sources.source_type(FACT["url"], "Northwind")] in shown
+    app = open_page("new_run.py", run_id=run_id)
+    assert any("1 read in full" in e.label and "searches failed" not in e.label for e in app.expander)
+    assert any("fit warning" in e.label for e in app.expander)
+    assert any("only extracts" in w.value for w in app.warning)
+
+
+def test_a_fixed_test_date_is_announced(monkeypatch):
+    monkeypatch.setenv("TEST_TODAY", "2026-01-02")
+    assert any("2 Jan 2026" in i.value for i in open_page("new_run.py").info)
+
+
+def open_app(monkeypatch, address="localhost", password=None):
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *_, **__: False)  # keep the real .env out of tests
+    option = st.get_option
+    monkeypatch.setattr(st, "get_option", lambda name: address if name == "server.address" else option(name))
+    if password:
+        monkeypatch.setenv("APP_PASSWORD", password)
+    add()
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20)
+    app.run()
+    assert not app.exception, app.exception
+    return app
+
+
+@pytest.mark.parametrize("address", ["localhost", "127.0.0.1", "::1"])
+def test_no_password_is_needed_on_this_computer_only(monkeypatch, address):
+    app = open_app(monkeypatch, address)
+    assert app.title[0].value == "Who are you writing to?"
+
+
+@pytest.mark.parametrize("address", [None, "0.0.0.0", "example.com"])
+def test_an_open_app_without_a_password_refuses(monkeypatch, address):
+    app = open_app(monkeypatch, address)
+    assert "APP_PASSWORD" in app.error[0].value and not app.title and not app.button
+
+
+def test_the_password_guards_every_screen(monkeypatch):
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    app = open_app(monkeypatch, None, "s3cret-é")
+    assert not app.title and len(app.text_input) == 1
+    app.text_input[0].set_value("wrong")
+    button(app, "Open the app").click().run()
+    assert "not right" in app.error[0].value and 2 in waits and not app.title
+    app.switch_page("views/dashboard.py").run()
+    assert not app.title and not app.dataframe
+    app.text_input[0].set_value("s3cret-é")
+    button(app, "Open the app").click().run()
+    assert app.title
+    app.run()
+    assert app.title and not app.exception
 
 
 def test_approving_saves_the_edited_version():
@@ -142,3 +296,17 @@ def test_history_made_before_models_were_recorded_still_opens(tmp_path):
     db.close()
     assert store.create("A", "B", "C") == 1
     assert store.get(1)["steps"]["research"]["models"] == []
+
+
+def test_a_bare_current_year_is_not_shown_as_unknown(monkeypatch):
+    monkeypatch.setenv("TEST_TODAY", "2026-12-26")
+    fact = {"event_date": "2026", "published": "2026-08-14"}
+    assert fact_date(fact) == "Happened in 2026, exact date unknown, article from 14 Aug 2026"
+    assert fact_date({**fact, "event_date": None}).startswith("Event date unknown")
+
+
+def test_pages_are_labelled_with_names_learned_later():
+    page = {"url": "https://ir.northwindgroup.com/x"}
+    run = {"company": "Northwind Foods", "steps": {"identify": {"output": {"other_names": [
+        {"name": "Northwind Group", "could_mean_other": False}]}}}}
+    assert with_known_names({"pages": [page], "dropped": []}, run)["pages"][0]["source_type"] == "company"

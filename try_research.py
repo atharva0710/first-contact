@@ -47,8 +47,7 @@ def main() -> None:
         print(f"\n{page['title']}")
         print(f"  {page['url']}")
         print(f"  Date: {page['published'] or 'unknown'} | Search: {', '.join(page['found_by'])}")
-        if "job" in page:
-            print(f"  Job advert: {page['job']['status'].upper()}, {page['job']['reason']}")
+        print(f"  Source: {page['source_type']}{', read in full' if page['read_in_full'] else ''}")
         print(f"  Mentions: {' and '.join(page['mentions']) or 'NEITHER person nor company'}")
         print(f"  {' '.join(page['text'].split())[:300]}")
 

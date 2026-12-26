@@ -8,6 +8,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 
 from pipeline import ai, cache, store
 from pipeline.ai import AIError
@@ -26,7 +27,8 @@ STEPS = {
 }
 
 _lock = threading.Lock()
-_active: dict = {}  # {"run_id", "step", "since"} while a run is working
+_active: dict = {}  # {"run_id", "step", "since"} while a run is working, plus "redraft" for a new draft
+INTERRUPTED = "The app closed while the new draft was being written."
 
 
 def active() -> dict:
@@ -51,6 +53,10 @@ def person(run: dict) -> dict | None:
 def role(run: dict) -> str:
     found = person(run)
     return (found and found["current_role"]) or run["role"]
+
+
+def redrafting(run_id: int) -> bool:
+    return _active.get("redraft") is True and _active.get("run_id") == run_id
 
 
 def waiting_for_rep(run: dict) -> bool:
@@ -82,6 +88,24 @@ def do_step(step: str, run: dict) -> dict:
     return write(p, role(run), done["judge"])
 
 
+def record_step(run_id: int, step: str, make: Callable[[], dict]) -> str | None:
+    """Do one step and save its result, time and models. If it fails, return why and save nothing."""
+    _active.update(run_id=run_id, step=step, since=time.time())
+    started, before = time.time(), cache.counts.copy()
+    ai.start_recording_models()
+    try:
+        output = make()
+    except (AIError, ResearchError) as error:
+        return str(error)
+    except Exception as error:
+        logging.exception("Step %s failed in run %s", step, run_id)
+        return f"Unexpected problem in this step: {type(error).__name__}"
+    used = cache.counts - before
+    reused = bool(used) and not any(name.endswith("new") for name in used)
+    store.save_step(run_id, step, output, time.time() - started, reused, ai.models_used())
+    return None
+
+
 def work(run_id: int) -> None:
     """Do every step that isn't saved yet."""
     store.update(run_id, status="running", error=None)
@@ -92,27 +116,32 @@ def work(run_id: int) -> None:
             return
         if step in run["steps"]:
             continue
-        _active.update(run_id=run_id, step=step, since=time.time())
-        started, before = time.time(), cache.counts.copy()
-        ai.start_recording_models()
-        try:
-            output = do_step(step, run)
-        except (AIError, ResearchError) as error:
-            store.update(run_id, status="failed", error=str(error))
+        if problem := record_step(run_id, step, lambda: do_step(step, run)):
+            store.update(run_id, status="failed", error=problem)
             return
-        except Exception as error:
-            logging.exception("Step %s failed in run %s", step, run_id)
-            store.update(run_id, status="failed", error=f"Unexpected problem in this step: {type(error).__name__}")
-            return
-        used = cache.counts - before
-        reused = bool(used) and not any(name.endswith("new") for name in used)
-        store.save_step(run_id, step, output, time.time() - started, reused, ai.models_used())
     store.update(run_id, status=store.get(run_id)["steps"]["draft"]["output"]["status"])
 
 
-def _work_and_release(run_id: int) -> None:
+def rewrite(run_id: int, hook_id: int) -> None:
+    """Do the draft step again with another hook. The old draft stays unless the new one is written."""
+    run = store.get(run_id)
+    old = run["steps"]["draft"]["output"]
+
+    def make() -> dict:
+        new = write(prospect(run), role(run), run["steps"]["judge"]["output"], hook_id=hook_id)
+        return {**new, "earlier": old.get("earlier", []) + [{k: v for k, v in old.items() if k != "earlier"}]}
+
+    # The run keeps its status, so if the app closes now it is still waiting for review, with this reason.
+    store.update(run_id, error=INTERRUPTED)
+    if problem := record_step(run_id, "draft", make):
+        store.update(run_id, error=problem)
+        return
+    store.update(run_id, status=store.get(run_id)["steps"]["draft"]["output"]["status"], error=None)
+
+
+def _work_and_release(job: Callable, *args) -> None:
     try:
-        work(run_id)
+        job(*args)
     finally:
         cache.FRESH = False
         _active.clear()
@@ -125,7 +154,18 @@ def resume(run_id: int, fresh: bool = False) -> bool:
         return False
     _active.update(run_id=run_id, step=None, since=time.time())
     cache.FRESH = fresh
-    threading.Thread(target=_work_and_release, args=(run_id,), daemon=True).start()
+    threading.Thread(target=_work_and_release, args=(work, run_id), daemon=True).start()
+    return True
+
+
+def redraft(run_id: int, hook_id: int) -> bool:
+    """Write a new draft with another hook, in the background. False if another run is working."""
+    if store.get(run_id)["status"] not in store.TO_REVIEW:  # decided meanwhile, in another window
+        return False
+    if not _lock.acquire(blocking=False):
+        return False
+    _active.update(run_id=run_id, step="draft", since=time.time(), redraft=True)
+    threading.Thread(target=_work_and_release, args=(rewrite, run_id, hook_id), daemon=True).start()
     return True
 
 
