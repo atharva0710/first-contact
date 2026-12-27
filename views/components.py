@@ -15,7 +15,7 @@ STATUS = {  # label, colour, icon
     "running": ("Running", "blue", "progress_activity"),
     "needs_you": ("Needs your decision", "orange", "help"),
     "ready": ("Ready to review", "green", "mark_email_read"),
-    "low_confidence": ("Low confidence", "orange", "signal_cellular_alt_1_bar"),
+    "low_confidence": ("Low confidence", "orange", "info"),
     "needs_attention": ("Has problems", "red", "report"),
     "approved": ("Approved", "green", "check_circle"),
     "rejected": ("Rejected", "gray", "cancel"),
@@ -113,8 +113,8 @@ def show_model_notes(run: dict) -> None:
             lines.append(f"- {title}: {names} did this step. The reason was not recorded.")
     if lines:
         names = " and ".join(model_name(m) for m in dict.fromkeys(used))
-        st.info(f"{names} did part of this run. We haven't compared the models' results, so check the "
-                "evidence closely.\n\n" + "\n".join(lines), icon=":material/swap_horiz:")
+        with st.expander(f"{names} did part of this run, so check the evidence closely", icon=":material/swap_horiz:"):
+            st.markdown("We haven't compared the models' results.\n\n" + "\n".join(lines))
 
 
 def show_second_check(result: dict | None) -> None:

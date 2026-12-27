@@ -11,7 +11,9 @@ orangeColor = "#9A5B00"
 redColor = "#B3261E"
 baseRadius = "6px"
 font = "'Schibsted Grotesk':https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap, sans-serif"
-headingFontSizes = ["2rem", "1.4rem", "1.1rem"]
+headingFontSizes = ["1.75rem", "1.3rem", "1.1rem"]
+paddingTop = "1rem"
+paddingBottom = "2rem"
 
 [client]
 toolbarMode = "minimal"

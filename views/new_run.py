@@ -30,7 +30,7 @@ with st.form("prospect", border=False):
                         "(searching and reading pages) and 3 careful Gemini requests, plus 2 to 4 to write and check, and 1 quick second check. "
                         "A request that times out also counts, and is then tried again or sent to another model. "
                         f"{model_name(careful_models()[0])}, used first, allows {500 if prototype_mode() else 20} a day.")
-    submitted = st.form_submit_button("Start research", type="primary")
+    submitted = st.form_submit_button("Start research", type="primary", width=240)
 
 if submitted:
     name, company, role = (" ".join(x.split()) for x in (name, company, role))
@@ -47,9 +47,14 @@ if submitted:
 run_id = st.session_state.get("run_id") or runner.active().get("run_id")
 if run_id is None:
     st.markdown(
-        "The process finds public news about them, picks the one fact most worth mentioning, and drafts "
-        "a short email for you to review. A new prospect usually takes two to eight minutes, depending on "
-        "how quickly Gemini answers."
+        "**What happens next**\n\n"
+        "1. Search public pages about them and the company.\n"
+        "2. Check it is the right person.\n"
+        "3. Pull out facts, each with a quote from its source.\n"
+        "4. Pick the one fact most worth mentioning.\n"
+        "5. Write a short email and check every claim.\n\n"
+        "Then you review it. A new prospect usually takes two to eight minutes, depending on how quickly "
+        "Gemini answers."
     )
     st.stop()
 

@@ -278,14 +278,21 @@ def test_two_runs_for_the_same_person_are_not_mixed_up():
     assert store.get(older)["status"] == "ready"
 
 
+def model_note(app):
+    """The one visible line about backup models, then the reasons inside it."""
+    note = next(e for e in app.expander if "did part of this run" in e.label)
+    return "\n".join([note.label, *(m.value for m in note.markdown)])
+
+
 def test_steps_done_by_a_backup_model_are_labelled():
     run_id = add()
     store.save_step(run_id, "judge", store.get(run_id)["steps"]["judge"]["output"], 2.0, models=["gemini-3.8-flash"])
     app = open_page("new_run.py", run_id=run_id)
     assert any("Gemini 3.8 Flash as backup" in e.label for e in app.expander)
     for name in ("review.py", "new_run.py"):
-        assert any("Gemini 3.8 Flash did part of this run" in i.value and "reason was not recorded" in i.value
-                   and "daily limit" not in i.value for i in open_page(name, run_id=run_id).info)
+        note = model_note(open_page(name, run_id=run_id))
+        assert "Gemini 3.8 Flash did part of this run" in note and "reason was not recorded" in note
+        assert "daily limit" not in note
 
 
 def test_history_made_before_models_were_recorded_still_opens(tmp_path):
@@ -328,7 +335,7 @@ def test_a_timeout_is_named_as_the_reason_for_a_backup():
     output = {**store.get(run_id)["steps"]["judge"]["output"],
               "skipped_models": [{"model": "gemini-helium", "why": "timed_out"}]}
     store.save_step(run_id, "judge", output, 2.0, models=["gemini-3.6-flash"])
-    note = open_page("review.py").info[0].value
+    note = model_note(open_page("review.py"))
     assert "Gemini Helium did not answer within 2 minutes, so Gemini 3.6 Flash did this step" in note
     assert "limit" not in note
 
@@ -473,3 +480,60 @@ def test_checking_my_edits_runs_the_second_check_on_my_version(monkeypatch):
     button(app, "Check my edits").click().run()
     [note] = [w.value for w in app.warning if "Look closer" in w.value]
     assert seen == ["My own words."] and "broken grammar" in note and "invented link" not in note
+
+
+def in_page_order(block):
+    for child in block.children.values():
+        yield child
+        if hasattr(child, "children"):
+            yield from in_page_order(child)
+
+
+def test_problems_and_look_closer_come_before_the_approve_button():
+    run_id = add("needs_attention")
+    store.save_step(run_id, "draft", {**DRAFT, "status": "needs_attention", "problems": ["Too long."],
+                                      "second_check": {"worried": ["broken grammar"]}})
+    shown = [str(getattr(e, "label", "") if e.type == "button" else getattr(e, "value", ""))
+             for e in in_page_order(open_page("review.py").main) if e.type in ("error", "warning", "button")]
+    approve = shown.index("Approve")
+    assert any("Too long." in text for text in shown[:approve])
+    assert any("Look closer" in text for text in shown[:approve])
+
+
+def test_a_claim_with_a_problem_is_in_the_open_and_the_rest_are_folded():
+    run_id = add("needs_attention")
+    bad = {**CLAIM, "excerpt": "We doubled it.", "supported": False, "why": "Nothing says so."}
+    store.save_step(run_id, "draft", {**DRAFT, "claims": [CLAIM, bad]})
+    app = open_page("review.py")
+    [folded] = [e for e in app.expander if "checked, no problem found" in e.label]
+    assert folded.label == "1 other claim checked, no problem found"
+    inside = [m.value for m in folded.markdown]
+    assert len(inside) == 1 and "Hello there" in inside[0]
+    assert sum("We doubled it" in m.value for m in app.markdown) == 1
+
+
+def test_pressing_a_name_on_the_dashboard_opens_that_run():
+    run_id = add()
+    add("failed", stop_after="research")  # newer, so the run to open is in the second row
+    app = open_page("dashboard.py")
+    # AppTest has no click for a button inside a table, so send what the browser would send.
+    states = app._tree.get_widget_states()
+    click = states.widgets.add()
+    click.id = app.dataframe[0].proto.button_click_widgets["Prospect"]
+    click.string_trigger_value.data = json.dumps({"row": 1, "label": "Priya Shah"})
+    app._run(states)
+    assert not app.exception and app.session_state["shown_run"] == run_id and not app.dataframe
+    assert button(app, "Review the draft")
+    app.run()  # still open after another rerun, so its buttons work
+    button(app, "Back to all runs").click().run()
+    assert app.dataframe
+
+
+@pytest.mark.parametrize("status", ["running", "needs_you", "ready", "low_confidence", "needs_attention",
+                                    "approved", "rejected", "failed", "interrupted"])
+def test_a_run_with_any_status_opens(status):
+    run_id = add(status, "not_found" if status == "needs_you" else "confirmed")
+    store.update(run_id, error="Broke" if status == "failed" else None)
+    open_page("review.py")
+    open_page("dashboard.py", open_run=run_id)
+    open_page("new_run.py", run_id=run_id)

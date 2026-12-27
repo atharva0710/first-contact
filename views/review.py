@@ -12,7 +12,7 @@ from pipeline.judge import cautions, level, load_seller
 from pipeline.second_check import look_closer
 from views.components import (badge, esc, fact_date, hook_in_use, link, show_fit_warnings, show_judge,
                               show_notice, show_model_notes, show_other_hooks, show_picture, show_second_check,
-                              site, source_label, when)
+                              site, source_label)
 
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
@@ -75,6 +75,24 @@ def show_earlier(run_id: int, draft: dict, facts: list[dict]) -> None:
                 st.markdown(f"- :red[Problem:] {esc(problem)}")
 
 
+def show_claim(claim: dict) -> None:
+    icon = ":green[:material/check_circle:]" if claim["supported"] else ":red[:material/cancel:]"
+    st.markdown(f"{icon} {esc(claim['excerpt'])}  \n:gray[{KINDS[claim['kind']]}. {esc(claim['why'])}]")
+
+
+def show_claims(claims: list[dict]) -> None:
+    """Claims with a problem in full. The others are one click away."""
+    passed = [claim for claim in claims if claim["supported"]]
+    for claim in claims:
+        if not claim["supported"]:
+            show_claim(claim)
+    if passed:
+        other = "other " if len(passed) < len(claims) else ""
+        with st.expander(f"{len(passed)} {other}claim{'s' if len(passed) > 1 else ''} checked, no problem found"):
+            for claim in passed:
+                show_claim(claim)
+
+
 def recheck(run: dict, subject: str, text: str) -> None:
     hook = hook_in_use(run)
     claim = claim_for(hook, load_seller())
@@ -96,8 +114,10 @@ if "open_run" in st.session_state:
     st.switch_page("views/dashboard.py")  # a button's callback can't change page itself
 working = runner.active()  # read before the runs, so a redraft that finishes meanwhile still refreshes the screen
 waiting = [run for run in store.every_run() if run["status"] in store.TO_REVIEW]
-st.title("Review drafts")
-if decided := st.session_state.pop("decided", None):
+decided = st.session_state.pop("decided", None)
+if decided or not waiting:
+    st.title("Review drafts")
+if decided:
     st.success(f"{decided} You can find it on the dashboard.")
     decision = "approved" if decided.startswith("Draft approved") else "rejected"
     st.button(f"Open the {decision} email", on_click=open_decided, args=(st.session_state.pop("decided_id"),))
@@ -114,8 +134,10 @@ if not waiting:
 ids = [run["id"] for run in waiting]
 wanted = st.session_state.get("review_id")
 # The run number keeps labels unique: Streamlit confuses options whose labels match.
-names = {run["id"]: f"{run['name']}, {run['company']} (run {run['id']}, {when(run['created_at'])})" for run in waiting}
-run_id = st.selectbox(f"{len(ids)} waiting", ids, index=ids.index(wanted) if wanted in ids else 0, format_func=names.get)
+names = {run["id"]: f"{run['name']}, {run['company']} (run {run['id']})" for run in waiting}
+who, picker = st.columns([3, 2], vertical_alignment="bottom")
+run_id = picker.selectbox(f"{len(ids)} waiting", ids, index=ids.index(wanted) if wanted in ids else 0,
+                          format_func=names.get)
 st.session_state.review_id = run_id
 run = next(run for run in waiting if run["id"] == run_id)
 draft = run["steps"]["draft"]["output"]
@@ -124,22 +146,22 @@ hook = hook_in_use(run)
 version = version_of(draft)
 busy = bool(working.get("redraft")) and working.get("run_id") == run_id
 
-show_model_notes(run)
-show_fit_warnings(judged)
-if busy:
-    wait_for_redraft(run_id)
-elif run["error"]:
-    st.error(f"**The new draft was not written.** Your earlier draft is unchanged. {esc(run['error'])}")
+with who:
+    st.title(esc(run["name"]), anchor=False)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        state = st.empty()
+        st.caption(f"{esc(run['role'])} at {esc(run['company'])}", width="content")
+# Everything to know before approving goes here, above the email. It is filled in further down.
+alerts = st.container()
 email, evidence = st.columns([6, 5], gap="large")
 with email:
-    state = st.empty()
     subject = st.text_input("Subject", draft["subject"], key=f"subject{run_id}-{version}", disabled=busy)
-    text = st.text_area("Email", draft["email"], height=400, key=f"email{run_id}-{version}", disabled=busy)
+    text = st.text_area("Email", draft["email"], height="content", key=f"email{run_id}-{version}", disabled=busy)
     edited = compare(draft["subject"], draft["email"], subject, text)["changed"]
     checked = st.session_state.get(f"checked{run_id}")
     current = checked if checked and (checked["version"], checked["subject"], checked["text"]) == (version, subject, text) else None
     result = current or draft
-    with state:
+    with state.container(width="content"):
         if edited and not current:
             st.badge("Edited, not checked", color="orange", icon=":material/edit:")
         elif current:
@@ -169,31 +191,36 @@ with email:
                           disabled=busy, key=f"reject{number}")
     show_earlier(run_id, draft, judged["facts"])
 
-with evidence:
+with alerts:
+    if busy:
+        wait_for_redraft(run_id)
+    elif run["error"]:
+        st.error(f"**The new draft was not written.** Your earlier draft is unchanged. {esc(run['error'])}")
     if result["problems"]:
         st.error("**Fix before using**\n" + "".join(f"\n- {esc(p)}" for p in result["problems"]))
     show_second_check(result.get("second_check"))
+    show_fit_warnings(judged)
     if not hook:
         can_pick = any(level(fact) != "avoid" for fact in judged["facts"])
         advice = "You can pick a fact below, or skip this prospect." if can_pick else "Consider skipping this prospect."
         st.warning(f"**No hook was used.** This is an honest, general email. {advice}")
+    elif level(hook) == "choose" and cautions(hook):
+        st.warning("**Use with care.**" + "".join(f"\n- {esc(c)}" for c in cautions(hook)))
+    show_model_notes(run)
+
+with evidence:
     if hook:
         st.subheader("Why this hook")
-        if level(hook) == "choose" and cautions(hook):
-            st.warning("**Use with care.**" + "".join(f"\n- {esc(c)}" for c in cautions(hook)))
         st.markdown(f"{esc(hook['reason'])}\n\n> {esc(hook['quote'])}\n\n{link(hook['url'], site(hook['url']))}, "
                     f"{source_label(hook, run['company'])}. Scored {hook['score']} of 100.  \n{esc(fact_date(hook))}")
-    st.subheader("Every claim in the email")
+    st.subheader("Claims in the email")
     if edited and not current:
         st.caption("These are for the original draft.")
-    for claim in result["claims"]:
-        icon = ":green[:material/check_circle:]" if claim["supported"] else ":red[:material/cancel:]"
-        st.markdown(f"{icon} {esc(claim['excerpt'])}  \n:gray[{KINDS[claim['kind']]}. {esc(claim['why'])}]")
+    show_claims(result["claims"])
 
-st.divider()
 facts, in_use = judged["facts"], draft.get("hook", judged["best_hook"])
 switch = partial(use_hook, run_id, draft)
-st.header("Other facts you could use" if hook else "Facts you could use")
+st.subheader("Other facts you could use" if hook else "Facts you could use")
 show_other_hooks(facts, in_use, switch, busy)
 never = sum(level(fact) == "avoid" for fact in facts)
 with st.expander(f"All {len(facts)} facts, with scores and sources ({never} never used)"):

@@ -41,12 +41,14 @@ page = st.navigation(
         st.Page("views/new_run.py", title="New run", icon=":material/person_search:", default=True),
         st.Page("views/review.py", title="Review", icon=":material/rate_review:"),
         st.Page("views/dashboard.py", title="Dashboard", icon=":material/table_rows:"),
-    ]
+    ],
+    position="top",
 )
-with st.sidebar:
-    st.caption(
-        "Researches a prospect and drafts one email selling Zamp. A person reviews every draft, "
-        "and nothing is ever sent."
-    )
-    st.caption("Case study project, not an official Zamp tool.")
-page.run()
+if page.title != "Dashboard":
+    st.session_state.pop("shown_run", None)  # the Dashboard starts with the list again
+# The footer is drawn before the page runs, so it stays even when a page stops early.
+body = st.container()
+st.caption("Researches a prospect and drafts one email selling Zamp. A person reviews every draft, "
+           "and nothing is ever sent. Case study project, not an official Zamp tool.")
+with body:
+    page.run()

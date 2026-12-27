@@ -51,6 +51,10 @@ def show_decision(run: dict) -> None:
                 st.markdown(f"- {label}: {esc(text)}")
 
 
+def open_row(ids: list[int]) -> None:
+    st.session_state.shown_run = ids[st.session_state.open_row.row]
+
+
 def replay(run_id: int) -> None:
     import time
     st.session_state.run_id, st.session_state.replay = run_id, time.time()
@@ -69,10 +73,11 @@ if not runs:
         st.switch_page("views/new_run.py")
     st.stop()
 
-opened = st.session_state.pop("open_run", None)  # set by Review's "Open the approved email" button
-run = next((run for run in runs if run["id"] == opened), None)
+if "open_run" in st.session_state:  # set by Review's "Open the approved email" button
+    st.session_state.shown_run = st.session_state.pop("open_run")
+run = next((run for run in runs if run["id"] == st.session_state.get("shown_run")), None)
 if run:
-    st.button("Back to all runs", icon=":material/arrow_back:")  # any click reruns the page without open_run
+    st.button("Back to all runs", icon=":material/arrow_back:", on_click=st.session_state.pop, args=("shown_run",))
 else:
     show_decisions(runs)
     counts = {name: sum(wanted is None or status_of(run) in wanted for run in runs) for name, wanted in GROUPS.items()}
@@ -87,29 +92,26 @@ else:
     for run in shown:
         hook, times = hook_in_use(run), [s["seconds"] for s in run["steps"].values() if s["seconds"] and not s["reused"]]
         rows.append({
-            "Prospect": run["name"], "Company": run["company"], "Status": STATUS[status_of(run)][0],
+            "Prospect": run["name"], "Status": STATUS[status_of(run)][0], "Company": run["company"],
             "Score": hook["score"] if hook else None,
             "Started": datetime.fromisoformat(run["created_at"]),
             "Time": f"{sum(times):.0f}s" if times else None,
             "Hook": hook["statement"] if hook else None,
         })
-    st.caption("Tick the box at the left of a row to open that run below.")
-    picked = st.dataframe(
-        rows, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"table{group}",
+    st.caption("Press a name to open that run.")
+    st.dataframe(
+        rows, hide_index=True, placeholder="", key=f"table{group}",
         column_config={
+            "Prospect": st.column_config.ButtonColumn(key="open_row", alignment="left", on_click=open_row,
+                                                      args=([run["id"] for run in shown],)),
             "Hook": st.column_config.TextColumn(width="medium"),
             "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", width="small"),
             "Started": st.column_config.DatetimeColumn(format="D MMM, HH:mm"),
         },
-    ).selection.rows
-    if not picked or picked[0] >= len(shown):
-        st.stop()
-    run = shown[picked[0]]
-st.divider()
-title, state = st.columns([3, 1], vertical_alignment="center")
-title.header(esc(f"{run['name']}, {run['company']}"))
-with state:
-    badge(run)
+    )
+    st.stop()
+st.header(esc(f"{run['name']}, {run['company']}"))
+badge(run)
 source = "Imported from a command-line run, so step times weren't recorded." if run["imported_from"] else ""
 st.caption(f"{esc(run['role'])}. Started {when(run['created_at'])}. {source} {esc(run['note'] or '')}")
 
