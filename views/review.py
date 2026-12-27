@@ -11,7 +11,8 @@ from pipeline.edits import compare
 from pipeline.judge import cautions, level, load_seller
 from pipeline.second_check import look_closer
 from views.components import (badge, esc, fact_date, hook_in_use, link, show_fit_warnings, show_judge,
-                              show_notice, show_model_notes, show_picture, show_second_check, site, source_label, when)
+                              show_notice, show_model_notes, show_other_hooks, show_picture, show_second_check,
+                              site, source_label, when)
 
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
@@ -35,6 +36,11 @@ def decide(run_id: int, version: int, decision: str, note: str | None, reason: s
                  edits=compare(draft["subject"], draft["email"], subject, text))
     st.session_state.pop("review_id", None)
     st.session_state.decided = "Draft approved." if decision == "approved" else f"Draft rejected: {reason}."
+    st.session_state.decided_id = run_id
+
+
+def open_decided(run_id: int) -> None:
+    st.session_state.open_run = run_id
 
 
 def use_hook(run_id: int, draft: dict, hook_id: int) -> None:
@@ -86,11 +92,15 @@ def recheck(run: dict, subject: str, text: str) -> None:
 
 
 show_notice()
+if "open_run" in st.session_state:
+    st.switch_page("views/dashboard.py")  # a button's callback can't change page itself
 working = runner.active()  # read before the runs, so a redraft that finishes meanwhile still refreshes the screen
 waiting = [run for run in store.every_run() if run["status"] in store.TO_REVIEW]
 st.title("Review drafts")
 if decided := st.session_state.pop("decided", None):
     st.success(f"{decided} You can find it on the dashboard.")
+    decision = "approved" if decided.startswith("Draft approved") else "rejected"
+    st.button(f"Open the {decision} email", on_click=open_decided, args=(st.session_state.pop("decided_id"),))
     # Stop here, so a double click can't also decide the next draft.
     if waiting:
         st.button(f"Review the next draft ({len(waiting)} waiting)", type="primary")
@@ -181,8 +191,12 @@ with evidence:
         st.markdown(f"{icon} {esc(claim['excerpt'])}  \n:gray[{KINDS[claim['kind']]}. {esc(claim['why'])}]")
 
 st.divider()
-st.header("What we know, and how it may be used")
-show_judge(judged, run["company"], draft.get("hook", judged["best_hook"]),
-           use_hook=partial(use_hook, run_id, draft), busy=busy)
-st.header("The company picture")
-show_picture(judged["picture"])
+facts, in_use = judged["facts"], draft.get("hook", judged["best_hook"])
+switch = partial(use_hook, run_id, draft)
+st.header("Other facts you could use" if hook else "Facts you could use")
+show_other_hooks(facts, in_use, switch, busy)
+never = sum(level(fact) == "avoid" for fact in facts)
+with st.expander(f"All {len(facts)} facts, with scores and sources ({never} never used)"):
+    show_judge(judged, run["company"], in_use, use_hook=switch, busy=busy)
+with st.expander("The company picture: what the sources say, and what we're guessing"):
+    show_picture(judged["picture"])

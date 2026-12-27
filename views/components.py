@@ -27,6 +27,7 @@ LEVELS = {
     "choose": ("Your choice, with care", "orange", "Used only if you pick it, so read the caution first"),
     "avoid": ("Never used", "red", "Shown only so you know about it"),
 }
+OTHER_HOOKS = 3  # how many other facts Review shows before "All facts"
 RATINGS = {"source": "Strength of source"}  # other ratings are labelled with their own name
 
 
@@ -223,6 +224,21 @@ def show_extract(out: dict, company: str) -> None:
         st.markdown("**Rejected by our checks**")
         for fact in out["rejected"]:
             st.markdown(f"- {esc(fact['statement'])}  \n  {esc(fact['rejected'])}")
+
+
+def show_other_hooks(facts: list[dict], in_use: int | None, use_hook: Callable, busy: bool = False) -> None:
+    """The next best facts the rep could use instead, one line each. Facts are already sorted best first."""
+    others = [f for f in facts if level(f) != "avoid" and f["id"] != in_use][:OTHER_HOOKS]
+    if not others:
+        st.caption("There is no other fact the email could use.")
+    for fact in others:
+        words, action = st.columns([5, 1], vertical_alignment="center")
+        with words:
+            st.markdown(esc(fact["statement"]))
+            if level(fact) == "choose" and cautions(fact):
+                st.caption(":material/warning: " + esc(". ".join(c.rstrip(".") for c in cautions(fact))))
+        action.button("Use this hook", key=f"other{fact['id']}", on_click=use_hook, args=(fact["id"],),
+                      disabled=busy, width="stretch")
 
 
 def show_judge(out: dict, company: str, in_use: int | None = None, use_hook: Callable | None = None,

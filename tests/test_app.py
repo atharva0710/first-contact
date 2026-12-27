@@ -347,14 +347,41 @@ def test_with_no_automatic_hook_the_rep_can_still_pick_a_fact(monkeypatch):
     store.save_step(run_id, "draft", {**DRAFT, "status": "low_confidence", "hook": None})
     redraft_now(monkeypatch)
     app = open_page("review.py")
-    assert buttons(app) == 1
+    assert buttons(app) == 2  # the same fact, in the short list and in "All facts"
     assert any("pick a fact below" in w.value for w in app.warning)
     assert "no clear link to what Zamp sells" in texts(app)
-    assert not any("no clear link" in m.value for e in app.expander for m in e.markdown)  # beside the button
+    assert any("no clear link" in c.value for c in app.caption)  # beside the button, without opening anything
     button(app, "Use this hook").click().run()
     assert not app.exception and app.text_input[0].value == "Plant"
     assert any("Use with care" in w.value and "no clear link" in w.value for w in app.warning)
     assert buttons(app) == 0  # the only usable fact is now in use
+
+
+@pytest.mark.parametrize("click, label, heading", [
+    ("Approve", "Open the approved email", "**Approved email**"),
+    ("Weak hook", "Open the rejected email", "**Rejected email**")])
+def test_a_decided_email_can_be_opened_straight_away(monkeypatch, click, label, heading):
+    run_id = add()
+    app = open_app(monkeypatch, "localhost")  # adds a second draft, so the page stops after the message
+    app.session_state["review_id"] = run_id
+    app.switch_page("views/review.py").run()
+    button(app, click).click().run()
+    button(app, label).click().run()
+    assert not app.exception and app.title[0].value == "Dashboard"
+    assert heading in texts(app) and not app.dataframe
+    button(app, "Back to all runs").click().run()
+    assert app.dataframe and heading not in texts(app)
+
+
+def test_review_shows_only_three_other_facts_and_never_a_forbidden_one():
+    run_id = add()
+    others = [{**FACT, "id": n, "statement": f"Fact number {n}."} for n in range(2, 7)]
+    others[0] = {**others[0], "use": "avoid", "cautions": ["Never because."]}
+    store.save_step(run_id, "judge", {**store.get(run_id)["steps"]["judge"]["output"], "facts": [FACT, *others]})
+    app = open_page("review.py")
+    short = [b.key for b in app.button if b.key and b.key.startswith("other")]
+    assert short == ["other3", "other4", "other5"]  # not 1, which is in use, nor 2, which is never used
+    assert any(e.label == "All 6 facts, with scores and sources (1 never used)" for e in app.expander)
 
 
 def test_a_run_saved_before_the_three_levels_opens_with_buttons():
@@ -363,7 +390,7 @@ def test_a_run_saved_before_the_three_levels_opens_with_buttons():
     never = {**FACT, "id": 3, "use": "avoid", "limited_by": ["sensitive topic"]}
     store.save_step(run_id, "judge", {**store.get(run_id)["steps"]["judge"]["output"], "facts": [FACT, old, never]})
     app = open_page("review.py")
-    assert buttons(app) == 1 and "describes a problem or pressure" in texts(app)
+    assert buttons(app) == 2 and "describes a problem or pressure" in texts(app)
     open_page("dashboard.py")
     assert open_page("new_run.py", run_id=run_id)
 

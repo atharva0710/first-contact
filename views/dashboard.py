@@ -69,38 +69,42 @@ if not runs:
         st.switch_page("views/new_run.py")
     st.stop()
 
-show_decisions(runs)
-counts = {name: sum(wanted is None or status_of(run) in wanted for run in runs) for name, wanted in GROUPS.items()}
-group = st.segmented_control("Show", list(GROUPS), default="All", format_func=lambda g: f"{g} ({counts[g]})",
-                             label_visibility="collapsed") or "All"
-shown = [run for run in runs if GROUPS[group] is None or status_of(run) in GROUPS[group]]
-if not shown:
-    st.markdown("No runs here.")
-    st.stop()
+opened = st.session_state.pop("open_run", None)  # set by Review's "Open the approved email" button
+run = next((run for run in runs if run["id"] == opened), None)
+if run:
+    st.button("Back to all runs", icon=":material/arrow_back:")  # any click reruns the page without open_run
+else:
+    show_decisions(runs)
+    counts = {name: sum(wanted is None or status_of(run) in wanted for run in runs) for name, wanted in GROUPS.items()}
+    group = st.segmented_control("Show", list(GROUPS), default="All", format_func=lambda g: f"{g} ({counts[g]})",
+                                 label_visibility="collapsed") or "All"
+    shown = [run for run in runs if GROUPS[group] is None or status_of(run) in GROUPS[group]]
+    if not shown:
+        st.markdown("No runs here.")
+        st.stop()
 
-rows = []
-for run in shown:
-    hook, times = hook_in_use(run), [s["seconds"] for s in run["steps"].values() if s["seconds"] and not s["reused"]]
-    rows.append({
-        "Prospect": run["name"], "Company": run["company"], "Status": STATUS[status_of(run)][0],
-        "Score": hook["score"] if hook else None,
-        "Started": datetime.fromisoformat(run["created_at"]),
-        "Time": f"{sum(times):.0f}s" if times else None,
-        "Hook": hook["statement"] if hook else None,
-    })
-st.caption("Select a row to open the run.")
-picked = st.dataframe(
-    rows, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"table{group}",
-    column_config={
-        "Hook": st.column_config.TextColumn(width="medium"),
-        "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", width="small"),
-        "Started": st.column_config.DatetimeColumn(format="D MMM, HH:mm"),
-    },
-).selection.rows
-if not picked or picked[0] >= len(shown):
-    st.stop()
-
-run = shown[picked[0]]
+    rows = []
+    for run in shown:
+        hook, times = hook_in_use(run), [s["seconds"] for s in run["steps"].values() if s["seconds"] and not s["reused"]]
+        rows.append({
+            "Prospect": run["name"], "Company": run["company"], "Status": STATUS[status_of(run)][0],
+            "Score": hook["score"] if hook else None,
+            "Started": datetime.fromisoformat(run["created_at"]),
+            "Time": f"{sum(times):.0f}s" if times else None,
+            "Hook": hook["statement"] if hook else None,
+        })
+    st.caption("Tick the box at the left of a row to open that run below.")
+    picked = st.dataframe(
+        rows, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"table{group}",
+        column_config={
+            "Hook": st.column_config.TextColumn(width="medium"),
+            "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", width="small"),
+            "Started": st.column_config.DatetimeColumn(format="D MMM, HH:mm"),
+        },
+    ).selection.rows
+    if not picked or picked[0] >= len(shown):
+        st.stop()
+    run = shown[picked[0]]
 st.divider()
 title, state = st.columns([3, 1], vertical_alignment="center")
 title.header(esc(f"{run['name']}, {run['company']}"))
