@@ -22,6 +22,6 @@ toolbarMode = "minimal"
 gatherUsageStats = false
 
 [server]
-# Only this computer can open the app. With any other address, the app refuses to start unless
-# APP_PASSWORD is set, because anyone who can open it can use up the daily limits.
-address = "localhost"
+# Online, so the app refuses to start unless APP_PASSWORD is set, because anyone who can open it can
+# use up the daily limits.
+address = "0.0.0.0"

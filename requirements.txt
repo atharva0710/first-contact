@@ -1,5 +1,5 @@
 requests
 python-dotenv
 pydantic
-streamlit>=1.69
+streamlit==1.69.0
 pytest
