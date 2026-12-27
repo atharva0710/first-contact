@@ -1,4 +1,4 @@
-"""Steps 2 and 3 of the pipeline: find public pages about a prospect.
+"""Step 1: find public pages about a prospect.
 
 Six searches per prospect, one Tavily credit each, then the full text of the five most useful pages
 for one more credit. Then open finance roles are read from the company's free job feed, if it has one.

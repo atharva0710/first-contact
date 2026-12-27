@@ -67,9 +67,9 @@ Existing: `use, score, ratings, reason, limited_by, claim`.
 - `runner.redraft(run_id: int, hook_id: int) -> bool` (new): in the background, reruns only the draft step with
   that hook. False if another run is working. Only for runs waiting for review.
 - The new draft output has `earlier` (new): the previous draft outputs, oldest first, without their own `earlier`.
+  If the redraft fails, the old draft and its status stay, and the rep sees why.
 - The draft output also has `second_check`: `{"worried": [words to show]}` or `{"failed": why}`. It is only a note: it
   never changes the problems, the status or the email. Old runs don't have it.
-  If the redraft fails, the old draft and its status stay, and the rep sees why.
 - `store` gains columns by migration (new): `reject_reason TEXT`, `edits TEXT` (JSON). Old databases must open.
 - `pipeline/edits.py` (new): `compare(draft_subject, draft_email, final_subject, final_email) -> dict` with
   `{"changed": bool, "words_added": int, "words_removed": int, "added": [str], "removed": [str]}`.

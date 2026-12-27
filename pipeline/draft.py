@@ -1,4 +1,4 @@
-"""Steps 6 and 7: write the email, then check it.
+"""Step 5: write the email, then check it.
 
 The writer sees only the chosen hook, one seller claim and our inferences. It never sees any other
 fact. A separate AI call then lists every claim in the email, and code decides if it passes.

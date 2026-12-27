@@ -1,4 +1,4 @@
-"""Step 5: decide how each fact may be used, and build a short company picture.
+"""Step 4: decide how each fact may be used, and build a short company picture.
 
 hook    used in the email automatically
 choose  used only if the rep picks it, after reading why to be careful

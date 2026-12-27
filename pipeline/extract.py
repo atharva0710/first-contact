@@ -1,4 +1,4 @@
-"""Step 4: turn pages into single facts, each backed by a quote we have checked.
+"""Step 3: turn pages into single facts, each backed by a quote we have checked.
 
 Facts that fail a check are kept aside with the reason, never passed on to a draft.
 """
