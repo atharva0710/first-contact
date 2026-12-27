@@ -72,11 +72,13 @@ Community Cloud and accept that history can disappear, or a tunnel during an agr
 
 ## Free choice: Streamlit Community Cloud
 
-Checked on 27 December 2026. The branch `cloud` is the same app with two changed lines:
+Checked on 27 December 2026. The branch `cloud` is the same app with these differences:
 
 - `.streamlit/config.toml`: `address = "0.0.0.0"`. With `localhost` the app may skip the password; with this it
   **refuses to start until a password is set**.
 - `requirements.txt`: the exact Streamlit version we tested, so a new release can't change the app.
+- `saved_runs.db`: a copy of the 10 runs saved up to 27 December 2026, with email addresses and phone numbers removed.
+  The app starts from it when the online history is missing.
 
 Steps:
 
@@ -97,8 +99,8 @@ Steps:
 6. The app is private at first. In **Settings, Sharing**, make it public so the interviewer needs only the link and
    the password. Anyone can then see the password page.
 
-What to expect: it sleeps after 12 hours without visitors, and a visitor wakes it with one click. The history starts
-empty and can disappear when it restarts. Delete it from the menu beside the app at share.streamlit.io.
+What to expect: it sleeps after 12 hours without visitors, and a visitor wakes it with one click. After a restart the
+history may go back to the 10 saved runs, and runs made online are lost. Delete it from the menu beside the app at share.streamlit.io.
 
 ### Check after deploying
 
