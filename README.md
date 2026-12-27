@@ -64,7 +64,7 @@ A "hook" is the one fact the email opens with. A "claim" is a sentence about Zam
 - **Free tiers only.** Limits seen on this account: 20 requests a day for each careful model, 500 for the fast one, 10,000 for the second check. A new prospect normally uses 7 Tavily credits (Tavily's unit of use), 3 careful Gemini requests, 2 to 4 fast ones and 1 second check.
 - **Careful models for the first three AI steps.** The fast model was not accurate enough for them (see the test results below).
 - **Backup models.** If the first careful model is busy or used up, the next one is tried. The screen says which model did each step.
-- **Every step and answer is saved.** A failed run continues from the step that failed. Repeating the same request reuses the saved answer (search results for one day, AI answers for 30).
+- **Every step and answer is saved.** A failed run continues from the step that failed. Repeating the same request on the same day reuses the saved answer. The next day it asks again, because today's date is part of each request to the careful models.
 - **Three levels of facts.** *Used automatically*, *your choice, with care* (for example old, undated or about debt), and *never used* (for example layoffs, lawsuits, deaths). Code assigns the level by fixed rules, using the AI's ratings. A sensitive flag from the AI is always obeyed.
 - **A visible score.** Relevance to the role counts 35, fit with Zamp 30, how recent 15, source 10, how specific 10. Under 60 out of 100 is never used automatically.
 - **One hook per email.** The writer gets only that fact and a few cautious guesses, so it is much less likely to mention the others.
@@ -105,8 +105,8 @@ Two new prospects were run on 27 December 2026. Google's careful models were ove
 
 | Prospect | With the careful models | Whole run with the fast model only |
 | --- | --- | --- |
-| Mark Lohmann, CFO, Hamilton Caster | Right person, from a profile saying "CFO at Hamilton Caster (Jul 2013 to present)". Waiting at Extract facts. | Right person. Ten facts, none strong enough, so it wrote a general email and said no hook was used. Flagged as 3 words too short. |
-| David Smith, CFO, Vector Security | First try failed because of the middle initial (above). After the fix, the right person, from an article about his appointment. Waiting at Extract facts. | Listed five other Vector Security people under his name, so the app paused and asked. With him chosen: six facts, none strong enough, so a general email. |
+| Mark Lohmann, CFO, Hamilton Caster | Right person, from a profile saying "CFO at Hamilton Caster (Jul 2013 to present)". Stopped at Extract facts. | Right person. Ten facts, none strong enough, so it wrote a general email and said no hook was used. Flagged as 3 words too short. |
+| David Smith, CFO, Vector Security | First try failed because of the middle initial (above). After the fix, the right person, from an article about the appointment. Stopped at Extract facts. | Listed five other Vector Security people under his name, so the app paused and asked. With him chosen: six facts, none strong enough, so a general email. |
 
 In both cases the app did not invent a reason to write. That is the behaviour we want when there is little recent news.
 

@@ -537,3 +537,17 @@ def test_a_run_with_any_status_opens(status):
     open_page("review.py")
     open_page("dashboard.py", open_run=run_id)
     open_page("new_run.py", run_id=run_id)
+
+
+def test_a_saved_run_can_be_replayed_while_another_run_is_stuck(monkeypatch):
+    saved, stuck = add(), add("running", stop_after="research")
+    monkeypatch.setattr(runner, "_active", {"run_id": stuck, "step": "identify", "since": time.time()})
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
+    app.session_state["shown_run"] = saved
+    app.switch_page("views/dashboard.py").run()
+    button(app, "Replay this run").click().run()
+    assert not app.exception and any("This is a replay" in i.value for i in app.info)
+    # Opening the stuck run from the Dashboard goes back to its live screen, not to the replay.
+    app.session_state["shown_run"] = stuck
+    app.switch_page("views/dashboard.py").run()
+    assert not app.exception and app.session_state["run_id"] == stuck

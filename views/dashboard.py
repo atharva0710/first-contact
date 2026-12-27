@@ -123,8 +123,9 @@ if run["status"] in store.TO_REVIEW and st.button("Review the draft", type="prim
     st.session_state.review_id = run["id"]
     st.switch_page("views/review.py")
 show_next_action(run)
-if st.session_state.get("run_id") and runner.active().get("run_id") == run["id"]:
+if runner.active().get("run_id") == run["id"]:
+    st.session_state.run_id = run["id"]  # New run may still be showing a replay
     st.switch_page("views/new_run.py")
 show_steps(run)
-if run["steps"] and not runner.active():
+if run["steps"]:  # also offered while another run works, in case that one gets stuck
     st.button("Replay this run", icon=":material/history:", on_click=replay, args=(run["id"],))
