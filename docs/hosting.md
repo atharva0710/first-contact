@@ -37,12 +37,12 @@ Copy `runs-backup.db` off the host. To restore, stop the app and put it back at 
 | [Render free](https://render.com/docs/free) | $0 | no | after 15 minutes, about 1 minute to wake | same | history lost at every sleep |
 | [Railway Hobby](https://docs.railway.com/reference/pricing/plans) | $5 a month including $5 of use, extra billed | yes, $0.15 per GB | only if [you turn it on](https://docs.railway.com/reference/app-sleeping) | service variables | a full month of 512 MB may go slightly over $5 |
 | [Fly.io](https://docs.fly.io/about/pricing) | 512 MB $3.69 + $0.15 per GB; page says a Free plan with a card includes $5 a month | yes | can be set to (not checked) | command line | needs a Dockerfile and config file we don't have |
-| [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app) | $0 | no (community forum answers; [example](https://discuss.streamlit.io/t/can-streamlit-community-cloud-recover-a-lost-local-sqlite-file-after-a-reboot-redeploy/121770)) | after 12 hours, visitor clicks to wake | [pasted in settings](https://docs.streamlit.io/develop/concepts/connections/secrets-management) | history can vanish; we can't pass the address override |
+| [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app) | $0 | no (community forum answers; [example](https://discuss.streamlit.io/t/can-streamlit-community-cloud-recover-a-lost-local-sqlite-file-after-a-reboot-redeploy/121770)) | after 12 hours, visitor clicks to wake | [pasted in settings](https://docs.streamlit.io/develop/concepts/connections/secrets-management) | history can vanish; needs its own branch, see below |
 | [Vercel, free plan](https://vercel.com/docs/functions/limitations) (checked 27 December 2026) | $0 | [no](https://vercel.com/docs/functions/runtimes/container) | after 5 minutes without traffic | dashboard variables | a connection is cut after 5 minutes, and saved runs took up to 7; it may start several copies, and we need exactly one. Its always-on option, [Daemons](https://vercel.com/docs/daemons), cannot receive visitors |
 | Your computer + [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) | $0 | yes, your own | your computer must stay awake | your `.env` | new random address each time, no uptime promise, "testing only" |
 
 Not checked: whether websockets work through a quick tunnel (the page doesn't say), whether Community Cloud
-accepts our `localhost` setting, and whether 512 MB is enough for this app (expected, not measured).
+accepts our `localhost` setting (its branch, below, does not use it), and whether 512 MB is enough for this app (expected, not measured).
 [Hugging Face Spaces](https://huggingface.co/docs/hub/spaces-overview) was left out: running code there now
 needs the $9 a month plan, and its disk is wiped by default.
 
@@ -69,6 +69,36 @@ Community Cloud and accept that history can disappear, or a tunnel during an agr
 7. Add a disk: 1 GB, mounted at `/var/data`. Deploy.
 8. Optional, to bring your history: back it up as above and [copy it to the disk](https://render.com/docs/disks)
    with `scp -s`, then restart.
+
+## Free choice: Streamlit Community Cloud
+
+Checked on 27 December 2026. The branch `cloud` is the same app with two changed lines:
+
+- `.streamlit/config.toml`: `address = "0.0.0.0"`. With `localhost` the app may skip the password; with this it
+  **refuses to start until a password is set**.
+- `requirements.txt`: the exact Streamlit version we tested, so a new release can't change the app.
+
+Steps:
+
+1. Push the branch `cloud` to a **private** GitHub repository.
+2. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub and allow access to private repositories.
+   Streamlit's permission covers all your private repositories, not only this one
+   ([why](https://docs.streamlit.io/deploy/streamlit-community-cloud/status)).
+3. **Create app**, then **Yup, I have an app**. Choose the repository, branch `cloud`, file `app.py`.
+4. **Advanced settings**: Python **3.11**. In **Secrets**, paste these lines with your own values, and keep the quotes:
+
+   ```
+   TAVILY_API_KEY = "..."
+   GEMINI_API_KEY = "..."
+   APP_PASSWORD = "a long random password"
+   ```
+
+5. Save and deploy.
+6. The app is private at first. In **Settings, Sharing**, make it public so the interviewer needs only the link and
+   the password. Anyone can then see the password page.
+
+What to expect: it sleeps after 12 hours without visitors, and a visitor wakes it with one click. The history starts
+empty and can disappear when it restarts. Delete it from the menu beside the app at share.streamlit.io.
 
 ### Check after deploying
 
