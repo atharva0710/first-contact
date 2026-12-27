@@ -29,3 +29,11 @@ def short_company(company: str) -> str:
 def mentions(name: str, text: str) -> bool:
     """True if the whole name appears, so "Meta" does not match "metadata"."""
     return f" {simplify(name)} " in f" {simplify(text)} "
+
+
+def names_person(name: str, text: str) -> bool:
+    """Like mentions, but a middle initial may be there or not: "David Smith" is "David G. Smith"."""
+    words = simplify(name).split()
+    words = [word for place, word in enumerate(words) if len(word) > 1 or place in (0, len(words) - 1)]
+    pattern = r"( \w)? ".join(re.escape(word) for word in words)
+    return bool(words) and bool(re.search(rf"\b{pattern}\b", simplify(text)))

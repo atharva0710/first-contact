@@ -17,7 +17,7 @@ import requests
 
 from pipeline import clock
 from pipeline.cache import DAY, cached
-from pipeline.names import mentions, short_company
+from pipeline.names import mentions, names_person, short_company
 from pipeline.sources import STRENGTH, is_on, source_type
 from pipeline.stories import GAP, group_stories, iso_date
 
@@ -166,11 +166,11 @@ def drop_reason(
     possible = certain + [n["name"] for n in other_names if n["could_mean_other"]]
     if any(is_on(page["url"], domain) for domain in CONTACT_DOMAINS):
         return "sells personal contact details"
-    names_person = mentions(p.name, everything)
-    if not names_person and not any(mentions(name, everything) for name in certain):
+    about_person = names_person(p.name, everything)
+    if not about_person and not any(mentions(name, everything) for name in certain):
         return "mentions neither the person nor the company"
 
-    if set(page["found_by"]) <= HEADLINE_SEARCHES and not names_person:
+    if set(page["found_by"]) <= HEADLINE_SEARCHES and not about_person:
         if INVESTOR_TITLE.search(title):
             return "analyst or shareholder story"
         if STOCK_TITLE.search(title) and not BUSINESS_REASON.search(title):
@@ -261,7 +261,7 @@ def usefulness(page: dict, p: Prospect) -> tuple[int, str]:
     published = iso_date(page["published"]) or ""
     # Halved, so that an old or unrelated page does not win just for being on the company's site.
     points = STRENGTH[page["source_type"]] // 2
-    if mentions(p.name, f"{page['title']} {page['text']}"):
+    if names_person(p.name, f"{page['title']} {page['text']}"):
         points += 4
     if published:
         recent = clock.today() - date.fromisoformat(published) <= timedelta(days=365)
