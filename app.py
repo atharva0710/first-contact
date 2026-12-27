@@ -2,11 +2,14 @@
 
 import hmac
 import os
+import shutil
 import time
 from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
+
+from pipeline import store
 
 load_dotenv(Path(__file__).parent / ".env")
 st.set_page_config(page_title="First contact", page_icon=":material/mark_email_read:", layout="wide")
@@ -35,7 +38,16 @@ def require_password() -> None:
     st.stop()
 
 
+@st.cache_resource(show_spinner=False)  # once each time the app starts, not for every visitor
+def restore_saved_runs() -> None:
+    """The host can wipe the disk when it restarts. Then start again from the copy of the run history."""
+    if not store.DB.exists():
+        store.DB.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(Path(__file__).parent / "saved_runs.db", store.DB)
+
+
 require_password()
+restore_saved_runs()
 page = st.navigation(
     [
         st.Page("views/new_run.py", title="New run", icon=":material/person_search:", default=True),

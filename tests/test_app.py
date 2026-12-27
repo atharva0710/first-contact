@@ -551,3 +551,18 @@ def test_a_saved_run_can_be_replayed_while_another_run_is_stuck(monkeypatch):
     app.session_state["shown_run"] = stuck
     app.switch_page("views/dashboard.py").run()
     assert not app.exception and app.session_state["run_id"] == stuck
+
+
+def test_online_history_starts_from_the_saved_copy_and_is_never_overwritten(monkeypatch):
+    st.cache_resource.clear()
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *_, **__: False)
+    monkeypatch.setenv("APP_PASSWORD", "x")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20).run()
+    assert not store.DB.exists()  # nothing is restored before the password
+    app.session_state["signed_in"] = True
+    app.run()
+    assert not app.exception and len(store.every_run()) == 10
+    new = add()
+    st.cache_resource.clear()  # as if the app restarted with its disk kept
+    app.run()
+    assert len(store.every_run()) == 11 and store.get(new)
