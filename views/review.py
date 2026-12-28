@@ -12,7 +12,7 @@ from pipeline.judge import cautions, level, load_seller
 from pipeline.second_check import look_closer
 from views.components import (badge, esc, fact_date, hook_in_use, link, show_fit_warnings, show_judge,
                               show_notice, show_model_notes, show_other_hooks, show_picture, show_second_check,
-                              site, source_label)
+                              show_timing, site, source_label)
 
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
@@ -113,7 +113,8 @@ show_notice()
 if "open_run" in st.session_state:
     st.switch_page("views/dashboard.py")  # a button's callback can't change page itself
 working = runner.active()  # read before the runs, so a redraft that finishes meanwhile still refreshes the screen
-waiting = [run for run in store.every_run() if run["status"] in store.TO_REVIEW]
+runs = store.every_run()
+waiting = [run for run in runs if run["status"] in store.TO_REVIEW]
 decided = st.session_state.pop("decided", None)
 if decided or not waiting:
     st.title("Review drafts")
@@ -139,6 +140,7 @@ who, picker = st.columns([3, 2], vertical_alignment="bottom")
 run_id = picker.selectbox(f"{len(ids)} waiting", ids, index=ids.index(wanted) if wanted in ids else 0,
                           format_func=names.get)
 st.session_state.review_id = run_id
+st.session_state.pop("asked", None)  # a run has been opened, so New run's question is out of date
 run = next(run for run in waiting if run["id"] == run_id)
 draft = run["steps"]["draft"]["output"]
 judged = run["steps"]["judge"]["output"]
@@ -199,6 +201,7 @@ with alerts:
     if result["problems"]:
         st.error("**Fix before using**\n" + "".join(f"\n- {esc(p)}" for p in result["problems"]))
     show_second_check(result.get("second_check"))
+    show_timing(run, runs)
     show_fit_warnings(judged)
     if not hook:
         can_pick = any(level(fact) != "avoid" for fact in judged["facts"])

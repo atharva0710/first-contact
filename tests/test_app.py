@@ -2,6 +2,7 @@
 
 import json
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -551,3 +552,207 @@ def test_a_saved_run_can_be_replayed_while_another_run_is_stuck(monkeypatch):
     app.session_state["shown_run"] = stuck
     app.switch_page("views/dashboard.py").run()
     assert not app.exception and app.session_state["run_id"] == stuck
+
+
+BAD = {**FACT, "id": 2, "use": "avoid", "cautions": ["Never because."], "claim": None, "statement": "It announced layoffs.",
+       "event_date": "2026-11", "url": "https://news.example/cuts"}
+HEADING = "**Is now a good time to write?**"
+
+
+def ago(days):
+    return (datetime.now().astimezone() - timedelta(days=days)).isoformat(timespec="seconds")
+
+
+def saved(status="ready", days=0, facts=(FACT,), name="Priya Shah", company="Northwind", decided_at=None):
+    """A finished run made some days ago."""
+    run_id = store.create(name, company, "CFO", status=status, created_at=ago(days))
+    store.save_step(run_id, "judge", {"facts": list(facts), "best_hook": 1,
+                                      "picture": {"happening": [], "pressure": [], "why_this_person": [], "removed": []}})
+    store.save_step(run_id, "draft", DRAFT)
+    if status == "approved":
+        store.update(run_id, final_subject="s", final_email="e", decided_at=decided_at)
+    return run_id
+
+
+def timing_boxes(app):
+    return [w.value for w in app.warning if HEADING in w.value]
+
+
+def test_no_timing_warning_when_nothing_applies():
+    old_news = {**BAD, "event_date": "2025-01"}
+    saved("approved", company="Contoso"), saved("approved", name="Sam Lee"), saved("rejected"), saved("failed")
+    run_id = saved(days=14, facts=[FACT, old_news])
+    assert not timing_boxes(open_page("review.py", review_id=run_id))
+
+
+def test_review_warns_about_recent_bad_news_and_blocks_nothing():
+    news = [{**BAD, "id": n, "statement": f"Layoff number {n}."} for n in range(2, 7)]
+    run_id = saved(facts=[FACT, *news])
+    app = open_page("review.py")
+    [box] = timing_boxes(app)
+    assert "Recent bad news" in box and "written without using it" in box
+    assert "waiting or skipping" in box and "And 2 more." in box
+    assert "Layoff number 4" in box and "Layoff number 5" not in box
+    assert "Happened Nov 2026" in box and "(https://news.example/cuts)" in box
+    assert "Old research" not in box and "Already approved" not in box
+    assert store.get(run_id)["status"] == "ready"
+    button(app, "Approve").click().run()
+    assert store.get(run_id)["status"] == "approved" and store.get(run_id)["note"] is None
+
+
+def test_web_text_in_the_timing_warning_is_escaped():
+    saved(facts=[FACT, {**BAD, "statement": "Cuts ![x](http://evil)", "url": "javascript:alert(1)"}])
+    [box] = timing_boxes(open_page("review.py"))
+    assert r"\!\[x\]\(http\://evil\)" in box and "](javascript" not in box
+
+
+@pytest.mark.parametrize("decided_at, words", [
+    ("2026-12-03T10:00:00+00:00", "approved on 3 Dec 2026, in run 1."), (None, "approved, in run 1.")])
+def test_review_warns_that_an_email_was_already_approved(decided_at, words):
+    saved("approved", company="Northwind Inc.", decided_at=decided_at)
+    saved()
+    [box] = timing_boxes(open_page("review.py"))
+    assert words in box and "may look like a mistake" in box and "bad news" not in box
+
+
+def test_review_says_when_the_research_is_old():
+    saved(days=15, facts=[{**FACT, "event_date": "2026-09"}])
+    [box] = timing_boxes(open_page("review.py"))
+    assert "This research is 15 days old." in box and "start a new run" in box
+    assert r"Hook date: Happened Sep 2026." in box
+
+
+def test_the_timing_warning_comes_after_problems_and_the_second_check():
+    run_id = saved("needs_attention", days=30)
+    store.save_step(run_id, "draft", {**DRAFT, "problems": ["Too long."], "second_check": {"worried": ["broken grammar"]}})
+    shown = [e.value for e in in_page_order(open_page("review.py").main) if e.type in ("error", "warning")]
+    place = [next(i for i, text in enumerate(shown) if words in text) for words in ("Too long.", "Look closer", HEADING)]
+    assert place == sorted(place)
+
+
+def test_an_approved_email_on_the_dashboard_is_warned_about():
+    run_id = saved("approved", days=20, facts=[FACT, BAD])
+    [box] = timing_boxes(open_page("dashboard.py", open_run=run_id))
+    assert "20 days old" in box and "layoffs" in box and "Already approved" not in box
+    other = saved("approved")
+    [box] = timing_boxes(open_page("dashboard.py", open_run=run_id))
+    assert f"in run {other}." in box
+    fresh = saved("approved", name="Sam Lee")
+    assert not timing_boxes(open_page("dashboard.py", open_run=fresh))
+
+
+@pytest.mark.parametrize("status", ["rejected", "failed", "needs_you", "ready"])
+def test_the_dashboard_warns_only_about_approved_runs(status):
+    saved("approved")
+    run_id = saved(status, days=30, facts=[FACT, BAD])
+    if status == "needs_you":
+        store.save_step(run_id, "identify", {"status": "not_found", "message": "M", "people": [], "other_names": []})
+    assert not timing_boxes(open_page("dashboard.py", open_run=run_id))
+
+
+def counted_starts(monkeypatch, busy=False):
+    started = []
+
+    def start(*args):
+        started.append(args)
+        return None if busy else store.create(*args[:3])
+
+    monkeypatch.setattr(runner, "start", start)
+    return started
+
+
+def submit(app, name="Priya Shah", company="Northwind", role="CFO", fresh=False):
+    for box, value in zip(app.text_input, (name, company, role)):
+        box.set_value(value)
+    app.checkbox[0].set_value(fresh)
+    button(app, "Start research").click().run()
+    assert not app.exception, app.exception
+    return app
+
+
+def question(app):
+    return [w.value for w in app.warning if "already" in w.value]
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_researching_someone_again_waits_for_a_yes(monkeypatch, fresh):
+    saved("rejected", days=40)
+    newest = saved("approved", days=2, company="Northwind Inc.")
+    started = counted_starts(monkeypatch)
+    app = submit(open_page("new_run.py"), " priya  shah ", role="Finance chief", fresh=fresh)
+    [asked] = question(app)
+    date = (datetime.now() - timedelta(days=2)).strftime("%-d %b %Y")
+    assert "There are already 2 runs for priya shah at Northwind." in asked
+    assert f"run {newest}, started {date}. Its status is: Approved." in asked
+    app.run()  # still asked after another rerun
+    assert question(app) and not started
+    button(app, "Research them again").click().run()
+    assert not app.exception and started == [("priya shah", "Northwind", "Finance chief", fresh)]
+    assert not question(app) and app.session_state["run_id"] == 3
+
+
+def test_a_new_person_starts_at_once_and_replaces_the_question(monkeypatch):
+    saved("failed")
+    started = counted_starts(monkeypatch)
+    app = submit(open_page("new_run.py"))
+    assert "There is already 1 run for" in question(app)[0] and "Its status is: Failed." in question(app)[0]
+    submit(app, "Sam Lee")
+    assert not question(app) and started == [("Sam Lee", "Northwind", "CFO", False)]
+
+
+def test_the_same_name_at_another_company_is_not_asked_about(monkeypatch):
+    saved()
+    started = counted_starts(monkeypatch)
+    app = submit(open_page("new_run.py"), company="Contoso")
+    assert not question(app) and len(started) == 1
+
+
+def test_an_incomplete_form_drops_the_question(monkeypatch):
+    saved()
+    started = counted_starts(monkeypatch)
+    app = submit(submit(open_page("new_run.py")), role="")
+    assert not question(app) and not started and "Fill in the name" in app.error[0].value
+
+
+def test_researching_again_while_another_run_works_says_so(monkeypatch):
+    saved()
+    started = counted_starts(monkeypatch, busy=True)
+    app = submit(open_page("new_run.py"))
+    button(app, "Research them again").click().run()
+    assert not app.exception and len(started) == 1
+    assert any("Another run is in progress" in w.value for w in app.warning)
+    assert question(app) and button(app, "Research them again")  # can be pressed again later
+    app.run()
+    assert not any("Another run is in progress" in w.value for w in app.warning)
+
+
+def test_opening_the_earlier_run_shows_it_and_drops_the_question(monkeypatch):
+    started = counted_starts(monkeypatch)
+    app = open_app(monkeypatch)  # makes run 1, a finished run for Priya Shah
+    submit(app)
+    button(app, "Open the earlier run").click().run()
+    assert not app.exception and app.title[0].value == "Dashboard" and app.session_state["shown_run"] == 1
+    app.switch_page("views/new_run.py").run()
+    assert not app.exception and not question(app) and not started
+
+
+@pytest.mark.parametrize("screen", ["views/dashboard.py", "views/review.py"])
+def test_the_question_is_gone_after_opening_a_run_elsewhere(monkeypatch, screen):
+    counted_starts(monkeypatch)
+    app = open_app(monkeypatch)
+    submit(app)
+    if screen == "views/dashboard.py":
+        app.session_state["shown_run"] = 1
+    app.switch_page(screen).run()
+    app.switch_page("views/new_run.py").run()
+    assert not app.exception and not question(app)
+
+
+def test_old_runs_open_with_the_new_warnings():
+    old = {key: value for key, value in FACT.items() if key != "published"}
+    bare = {**old, "id": 2, "use": "avoid", "limited_by": ["sensitive topic"]}
+    run_id = saved(days=400, facts=[{**old, "use": "background"}, bare])
+    [box] = timing_boxes(open_page("review.py"))
+    assert "No date" in box and "400 days old" in box
+    store.update(run_id, status="approved", final_subject="s", final_email="e")
+    assert timing_boxes(open_page("dashboard.py", open_run=run_id))

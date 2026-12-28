@@ -6,12 +6,32 @@ import streamlit as st
 
 from pipeline import clock, runner, store
 from pipeline.ai import FAST_MODELS, careful_models, prototype_mode
-from views.components import badge, day, esc, show_next_action, model_name, show_notice, show_steps, when
+from pipeline.timing import same_prospect
+from views.components import (STATUS, badge, day, esc, show_next_action, model_name, show_notice, show_steps, status_of,
+                              when)
 
 REPLAY_SECONDS = 1.5  # per step
 TAVILY_CREDITS = 7  # for a new prospect: 6 searches, and about 1 to read the best pages in full
 
+
+def begin(name: str, company: str, role: str, fresh: bool) -> None:
+    run_id = runner.start(name, company, role, fresh)
+    if run_id is None:
+        st.session_state.busy = True  # said below; a pending question stays, so the rep can press again
+        return
+    st.session_state.run_id = run_id
+    st.session_state.pop("replay", None)
+    st.session_state.pop("asked", None)
+
+
+def open_earlier(run_id: int) -> None:
+    st.session_state.pop("asked", None)
+    st.session_state.open_run = run_id
+
+
 show_notice()
+if "open_run" in st.session_state:
+    st.switch_page("views/dashboard.py")  # a button's callback can't change page itself
 st.title("Who are you writing to?")
 if clock.is_fixed():
     st.info(f"Test mode: today is fixed at {day(clock.today().isoformat())}, and saved responses are reused "
@@ -33,16 +53,27 @@ with st.form("prospect", border=False):
     submitted = st.form_submit_button("Start research", type="primary", width=240)
 
 if submitted:
+    st.session_state.pop("asked", None)  # whatever was asked before, this replaces it
     name, company, role = (" ".join(x.split()) for x in (name, company, role))
     if not all(len(x) >= 2 for x in (name, company, role)):
         st.error("Fill in the name, company and role. All three help find the right person.")
+    elif same_prospect(store.every_run(), name, company):
+        st.session_state.asked = (name, company, role, fresh)  # ask before anything is requested
     else:
-        run_id = runner.start(name, company, role, fresh)
-        if run_id is None:
-            st.warning("Another run is in progress. Start this one when it finishes.")
-        else:
-            st.session_state.run_id = run_id
-            st.session_state.pop("replay", None)
+        begin(name, company, role, fresh)
+
+if asked := st.session_state.get("asked"):
+    earlier = same_prospect(store.every_run(), asked[0], asked[1])
+    newest = earlier[0]
+    count = "is already 1 run" if len(earlier) == 1 else f"are already {len(earlier)} runs"
+    st.warning(f"**There {count} for {esc(asked[0])} at {esc(asked[1])}.** The newest is run {newest['id']}, "
+               f"started {day(newest['created_at'])}. Its status is: {STATUS[status_of(newest)][0]}. "
+               "Nothing new has been requested yet.", icon=":material/content_copy:")
+    with st.container(horizontal=True):
+        st.button("Open the earlier run", on_click=open_earlier, args=(newest["id"],), type="primary")
+        st.button("Research them again", on_click=begin, args=asked)
+if st.session_state.pop("busy", False):
+    st.warning("Another run is in progress. Start this one when it finishes.")
 
 run_id = st.session_state.get("run_id") or runner.active().get("run_id")
 if run_id is None:

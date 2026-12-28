@@ -34,11 +34,94 @@ LEVELS = ["hook", "choose", "avoid"]
 
 INTRUSIVE = "Debt or falling profits can feel intrusive to mention."
 NO_LINK = "It has no clear link to what Zamp sells."
-SENSITIVE = re.compile(
-    r"\b(layoffs?|laid off|severance|redundanc\w+|job cuts?|lawsuits?|sued|litigation|investigat\w+"
-    r"|fraud|bankrupt\w*|death|died|fatal\w*)\b",
-    re.IGNORECASE,
-)
+# Words that mean a fact is never used: the code's backstop if the AI misses one. The same pattern checks
+# finished emails, so it looks for phrases where a single word ("cut", "recall", "fire") is usually harmless.
+# In these patterns a space means any run of spaces, and nothing reaches past the end of a sentence.
+NUMBER = (r"(?:\d[\d,.]*%?|hundreds|thousands|dozens|one|two|three|four|five|six|ten|half|"
+          r"a (?:quarter|third|fifth|tenth))")
+# Words allowed between a verb and what it cuts: "cutting about 5% of its workforce".
+FILLER = (rf"(?:(?:about|around|nearly|roughly|approximately|some|up to|more than|at least|over|another|a further|"
+          rf"an additional|its|their|the|of|a|an|percent|per cent|global|corporate|management|full-time|{NUMBER}) ){{0,6}}")
+# After a number, up to two describing words: "300 sales positions", but not "30 minutes for staff".
+DESCRIBED = rf"(?:{NUMBER} (?:(?!(?:minutes|hours|days|weeks|for|per|by|from|to|in|on|and|with)\b)[\w-]+ ){{0,2}})?"
+PEOPLE = r"(?:jobs|positions|roles|staff|employees|workers|workforce|headcount|head count)"
+SITE = r"(?:plants?|factory|factories|facility|facilities|mills?|warehouses?|stores?|sites?|offices?|branch|branches)"
+
+JOB_LOSSES = [
+    r"lay(?:s|ing)?(?:-| )?offs?", r"laid(?:-| )off", r"severance", r"redundanc\w+", r"made redundant",
+    r"furlough\w*", r"downsiz\w+",
+    # "cut 200 jobs", but not "reduced headcount growth" or "cut staff time"
+    rf"(?:cut|cuts|cutting|slash\w*|eliminat\w+|axe[sd]?|axing|shed|sheds|shedding|reduc\w+|trim\w*) {FILLER}{DESCRIBED}"
+    rf"{PEOPLE}(?!-| (?:growth|needs?|time|hours|costs?|turnover|workload)\b)",
+    r"(?:job|staff|workforce|headcount|head count|position|role) (?:cuts?|reductions?|losses|eliminations?)",
+    rf"(?:cuts?|reductions?) (?:to|in|of) {FILLER}{PEOPLE}",
+    r"(?:jobs|positions|roles) (?:(?:are|were|will|to|be|being|been|have) ){0,3}"
+    r"(?:cut|lost|axed|eliminated|slashed|at risk)",
+    r"(?:staff|employees|workers|people) (?:(?:are|were|was|will|be|being|been|have) ){0,3}(?:let go|dismissed|sacked)",
+    rf"(?:let(?:s|ting)? go(?: of)?|sack(?:s|ed|ing)) {FILLER}{DESCRIBED}{PEOPLE}",
+    # "will close its Ohio factory", but not "closed the books" or "closed the acquisition"
+    rf"(?:clos(?:e|es|ed|ing)|shut(?:s|ting)?(?: down)?) (?:its|the|a|an|their|several|{NUMBER}) "
+    rf"(?:(?!(?:books?|back|loop|across|gap|between|for|of|in|at|on|with)\b)[\w'-]+ ){{0,2}}"
+    rf"{SITE}(?! (?:acquisition|deal|purchase|sale|lease)\b)",
+    rf"{SITE} (?:closures?|shutdowns?)", rf"{SITE} (?:will|to) (?:close|shut)", rf"closure of (?:[\w'-]+ ){{0,3}}{SITE}",
+]
+MONEY_TROUBLE = [
+    r"bankrupt\w*", r"insolven\w+", r"chapter 11", r"receivership", r"receivers? appointed", r"going concern",
+    r"(?:went|goes|going|gone|entered|enters|placed|put|fell)(?: in| into)? (?:voluntary )?(?:administration|liquidation)",
+    r"(?:in|into|under|faces|facing) liquidation", r"appoint\w* (?:of )?(?:administrators|liquidators)",
+    r"winding(?:-| )up", r"ceas(?:e|es|ed|ing) (?:trading|operations)", r"delist\w*",
+    r"default(?:s|ed|ing)? on (?:[\w$-]+ ){0,3}(?:loans?|debts?|bonds?|notes|payments?|obligations?)",
+    r"(?:loan|debt|bond) defaults?", r"missed (?:a |its )?(?:debt|loan|interest|bond) payments?",
+    r"(?:breach\w*|violat\w+) (?:[\w-]+ ){0,3}covenants?", r"covenant breach\w*",
+]
+LEGAL_AND_MISCONDUCT = [
+    r"lawsuits?", r"sued|sues|suing", r"litigation", r"class(?:-| )action", r"investigat\w+", r"subpoena\w*",
+    r"indict\w*", r"arrest(?:s|ed)?", r"convicted|conviction", r"(?:pleads?|pleaded|pled|found) guilty", r"guilty plea",
+    r"(?:criminal|faces|facing|filed|brought) charges", r"charged with (?:theft|conspiracy|manslaughter|a crime)",
+    r"fraud\w*", r"brib\w+", r"corruption", r"embezzl\w+", r"money(?:-| )laundering", r"launder(?:ed|ing) money",
+    r"insider trading", r"price(?:-| )fixing", r"tax evasion", r"antitrust", r"sanctions (?:violations?|breach\w*)",
+    r"misconduct", r"harass\w+", r"(?:sexual|racial) (?:abuse|assault|discrimination)",
+    r"discrimination (?:claims?|suit|case)", r"allegations?|alleged(?:ly)?|accused of", r"scandals?", r"whistleblow\w*",
+    r"fined", r"(?:million|billion) fine", r"(?:regulatory|criminal|sec|antitrust) (?:probe|fine|penalty|action)",
+    r"under probe|probe (?:into|by)", r"(?:sec|ftc|doj|fca) (?:charges|probe|settlement|enforcement|fine)",
+    r"settle(?:s|d|ment)? (?:[\w$-]+ ){0,3}with (?:the )?(?:regulators?|sec|ftc|doj|fca|government)",
+    r"consent decree", r"cease(?:-| )and(?:-| )desist", r"breach of (?:contract|fiduciary)",
+    r"court (?:case|ruling|order)", r"taken to court", r"(?:was|been) fired",
+    r"irregularit\w+", r"material weakness\w*",
+    r"restat(?:e|es|ed|ing) (?:[\w-]+ ){0,3}"
+    r"(?:accounts|results|earnings|financials|financial statements|revenues?|profits?)",
+    r"(?:financial|earnings|accounting) restatements?",
+    r"restatement of (?:[\w-]+ ){0,2}(?:accounts|results|earnings|financials)",
+]
+SECURITY_INCIDENTS = [
+    r"(?:data|security) (?:breach\w*|leaks?|theft)", r"breach(?:ed|es)? (?:of )?(?:[\w-]+ ){0,2}(?:data|systems?|network)",
+    r"(?:suffered|disclosed|reported) a breach", r"cyber(?:-| )?(?:attacks?|incidents?)", r"(?:cyber)?security incidents?",
+    r"hacked|hackers?",
+    # "software that stops ransomware" is a product, so only an incident counts.
+    r"ransomware (?:attacks?|incident|gang|demand)", r"(?:hit|struck) by (?:a )?ransomware", r"ransom (?:demand|payment)",
+    r"(?:malware|phishing|hacking) attacks?", r"(?:stolen|leaked|exposed) (?:[\w-]+ ){0,2}(?:data|records)",
+    r"(?:data|records) (?:(?:was|were|been) )?(?:stolen|leaked|exposed)",
+]
+RECALLS_AND_SAFETY = [
+    r"(?:product|safety|voluntary) recalls?", r"(?:issu\w+|announc\w+) a (?:[\w-]+ )?recall",
+    rf"recall(?:s|ed|ing)? (?:of )?{FILLER}{DESCRIBED}(?:units|products|vehicles|cars|devices|batches|items|toys)",
+    r"(?:units|products|vehicles) (?:(?:are|were|being|been) ){0,2}recalled",
+    r"contaminat\w+", r"salmonella|listeria|food poisoning",
+    r"explosions?(?! (?:of|in (?:demand|data|growth|interest|popularity|volume|the number)))",
+    r"(?:factory|plant|warehouse|mill) (?:fire|blaze)", r"(?:fire|blaze) (?:at (?:its|the|a|an)|broke out|destroyed|damaged)",
+    r"killed|killing", r"injur(?:y|ies|ed)(?!(?:-| )prevention)", r"evacuat\w+",
+    r"(?:workplace|industrial|plant|factory) accidents?", r"accident at|in an accident", r"safety violations?",
+]
+DEATH_HEALTH_PERSONAL = [
+    r"deaths?", r"died|dies", r"fatal\w*", r"pass(?:ed|es|ing) away", r"obituar(?:y|ies)", r"in memoriam", r"funeral",
+    r"mourn\w*", r"suicide", r"(?:medical|compassionate|bereavement) leave", r"leave of absence",
+    r"(?:health|medical) (?:reasons|issues?|problems?|scare|condition)", r"illness", r"diagnosed with",
+    r"(?:cancer|tumou?r) diagnosis", r"(?:battle|battling) (?:with )?cancer", r"heart attack", r"suffered a stroke",
+    r"hospitali[sz]ed", r"divorce\w*",
+]
+GROUPS = [*JOB_LOSSES, *MONEY_TROUBLE, *LEGAL_AND_MISCONDUCT, *SECURITY_INCIDENTS, *RECALLS_AND_SAFETY,
+          *DEATH_HEALTH_PERSONAL]
+SENSITIVE = re.compile(rf"\b(?:{'|'.join(GROUPS)})\b".replace(" ", r"\s+"), re.IGNORECASE)
 CAUTIOUS = re.compile(r"\b(may|might|could|probably|likely|perhaps|possibly)\b", re.IGNORECASE)
 
 INSTRUCTIONS = """You help a sales rep decide how to use facts about a prospect. You are given what

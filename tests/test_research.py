@@ -356,3 +356,10 @@ def test_the_short_web_address_is_recognised_from_the_page_title(monkeypatch, no
     assert found.pages[0]["source_type"] == "company"
     old = {k: v for k, v in found.pages[0].items() if k != "source_type"}
     assert r.refilter({"pages": [old], "dropped": []}, who).pages[0]["source_type"] == "company"
+
+
+@pytest.mark.parametrize("typed", ["Calven Swinea", "Dr. Calven Swinea, CPA"])
+def test_searches_leave_out_titles_and_are_unchanged_for_an_ordinary_name(typed):
+    searches = r.build_searches(r.Prospect(typed, "Lakeland Fire + Safety", "CFO"))
+    assert searches["identity"]["query"] == '"Calven Swinea" Lakeland Fire + Safety CFO'
+    assert searches["interviews"]["query"] == '"Calven Swinea" "Lakeland Fire + Safety" interview podcast finance'

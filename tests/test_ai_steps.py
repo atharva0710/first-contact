@@ -250,3 +250,33 @@ def test_a_genuinely_earlier_data_page_date_still_wins():
 
 def test_a_first_of_the_month_from_a_news_page_is_not_a_placeholder():
     assert deal_date("2026-01-22", [(2, "2026-01-01")], profile_type="news")[0] == "2026-01-01"
+
+
+def prompts(monkeypatch, p):
+    """What the identify and extract steps send to the AI about this person."""
+    sent = []
+
+    def fake(instructions, content, shape):
+        sent.append(content)
+        return shape(people=[], other_company_names=[]) if shape is i.Findings else e.Facts(facts=[])
+
+    monkeypatch.setattr(i, "ask", fake)
+    monkeypatch.setattr(e, "ask", fake)
+    pages = [page(text=f"{p.name} is {p.role} of {p.company}.")]
+    i.identify(p, pages)
+    e.extract(p, pages)
+    return sent, as_text(group_stories(pages))
+
+
+def test_an_ordinary_name_leaves_the_prompts_exactly_as_before(monkeypatch):
+    monkeypatch.setenv("TEST_TODAY", "2026-12-25")
+    sent, stories = prompts(monkeypatch, r.Prospect("Calven Swinea", "Lakeland Fire + Safety", "CFO"))
+    before = f"Today: 2026-12-25\nProspect: Calven Swinea, CFO at Lakeland Fire + Safety\n\n{stories}"
+    assert sent == [before, before]
+
+
+def test_the_ai_is_told_how_else_a_first_name_may_be_written(monkeypatch):
+    sent, _ = prompts(monkeypatch, r.Prospect("Dave Smith", "Lakeland Fire + Safety", "CFO"))
+    assert len(sent) == 2
+    for content in sent:
+        assert "also be written another way (David Smith," in content and "same person" in content

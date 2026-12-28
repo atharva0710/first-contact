@@ -180,3 +180,60 @@ def test_fit_warnings_warn_without_changing_the_facts(monkeypatch):
     assert role["kind"] == "role" and "Marketing Manager" in role["text"]
     assert competitor["kind"] == "competitor" and "may" in competitor["text"] and "evil" not in competitor["text"]
     assert result["best_hook"] == 1 and "Head of Accounts Payable" in sent[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "layoffs", "laid off", "cut 200 jobs", "cutting 5% of its workforce", "workforce reduction of 10%",
+        "eliminated 300 positions", "headcount reduction", "furloughs", "files for Chapter 11", "insolvency",
+        "went into administration", "receivership", "data breach", "ransomware attack", "cyberattack", "hacked",
+        "product recall", "recalled 5,000 units", "passed away", "obituary", "medical leave", "cancer diagnosis",
+        "explosion killed two", "workplace injury", "arrested for bribery", "indicted", "SEC subpoena",
+        "restated its accounts", "accounting irregularities", "class action", "settled with regulators",
+        "sexual harassment claims", "embezzlement", "money laundering", "plant closure", "will close its Ohio factory",
+        "defaulted on its loan", "delisted", "severance", "redundancies", "job cuts", "lawsuit", "sued", "litigation",
+        "investigating", "fraud", "bankruptcy", "death", "died", "fatalities", "laying off 40 people", "lay-offs",
+        "200 jobs will be cut", "let go of 30 employees", "reducing its headcount by 12%", "shut down its Leeds plant",
+        "closing 20 stores", "entered liquidation", "hit by ransomware", "a fire at its warehouse",
+        "diagnosed with cancer", "a $2 million fine", "the company was fined", "to cut up to 1,500 full-time roles",
+        "cuts to its workforce", "slashed 120 sales positions", "goes into administration", "restating prior results",
+        "three deaths", "factory fire", "on a leave of absence", "closure of its Ohio plant", "entered liquidation",
+        "Acme will cut\n200  jobs",
+    ],
+)
+def test_sensitive_words(text):
+    assert j.SENSITIVE.search(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "closed the books", "closes its month-end faster", "closed a $50 million funding round",
+        "closed the acquisition", "cut costs by 5%", "cut invoice processing time", "reduced headcount growth plans",
+        "you may recall our note", "the CFO recalled her first job", "opened a cancer centre", "Lakeland Fire + Safety",
+        "fire protection", "safety systems", "security software that stops ransomware", "strike a deal",
+        "new positions", "created 200 jobs", "hiring 50 people", "default settings", "ran a breach-free year",
+        "restructuring its finance team", "settled on a new ERP", "settle invoices", "reconciles accounts",
+        "restated its commitment to growth", "administration costs", "general and administrative",
+        "Business Administration degree", "food court", "injury-prevention products", "charges of $5 million",
+        "executive leave policy", "She was charged with leading the finance transformation",
+        "cut the time staff spend on invoices", "reduces errors employees make", "cut 30 minutes for staff",
+        "reduce the workload on staff", "cut staff time", "an explosion of data", "explosive growth",
+        "make manual entry redundant", "a hackathon", "fine-tuned the refined process",
+        "close the month at the Ohio plant", "closed the Ohio plant acquisition", "closing the gap between offices",
+        "closed the books at the office", "This cut costs. Staff were happy", "a redesign. Jobs are open",
+        "liquidity and cash", "a diagnostic tool", "an accounts payable team of 5 roles", "hiring for 3 finance roles",
+        "reduce manual work for your employees", "recall rate of the model", "Chapter 1", "probe new markets",
+        "the deadline", "passed the audit", "leave policy", "the company will default to email", "payroll processing",
+        "closed its Series B", "reduced days sales outstanding", "reduce the cost per employee",
+        "exposed to currency risk", "trimmed its close from 10 days to 4", "shed light on the positions",
+        "cut over to the new ERP for 200 employees", "eliminating manual data entry for staff",
+        "reducing paper for 40 workers", "bought a fire safety company", "fire and safety equipment maker",
+        "Fire at Will", "closure of the books", "close the back office faster", "closes the loop across offices",
+        "It will cut. 200 jobs were posted.",  # not one sentence
+        "It is hiring an accounts payable specialist to cover maternity leave.",
+    ],
+)
+def test_ordinary_business_news_is_not_sensitive(text):
+    assert not j.SENSITIVE.search(text)

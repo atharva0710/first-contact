@@ -7,7 +7,7 @@ from datetime import datetime
 
 import streamlit as st
 
-from pipeline import clock, runner, sources, store
+from pipeline import clock, runner, sources, store, timing
 from pipeline.ai import CAREFUL_MODELS, FAST_MODELS, WHY_SKIPPED
 from pipeline.judge import cautions, date_basis, level, written_date
 
@@ -28,6 +28,7 @@ LEVELS = {
     "avoid": ("Never used", "red", "Shown only so you know about it"),
 }
 OTHER_HOOKS = 3  # how many other facts Review shows before "All facts"
+BAD_NEWS_SHOWN = 3
 RATINGS = {"source": "Strength of source"}  # other ratings are labelled with their own name
 
 
@@ -141,6 +142,32 @@ def hook_in_use(run: dict) -> dict | None:
 def show_fit_warnings(judged: dict) -> None:
     for warning in judged.get("fit_warnings", []):
         st.warning(esc(warning["text"]), icon=":material/person_alert:")
+
+
+def show_timing(run: dict, runs: list[dict]) -> None:
+    """One warning box about whether to write now. Nothing is shown when nothing applies."""
+    parts = []
+    if news := timing.bad_news(run["steps"].get("judge", {}).get("output", {}).get("facts", [])):
+        lines = ["- **Recent bad news.** The research found this, and the draft was written without using it. "
+                 "Think about waiting or skipping them."]
+        for fact in news[:BAD_NEWS_SHOWN]:
+            lines.append(f"  - {esc(fact['statement'])}  \n    {esc(fact_date(fact).rstrip('.'))}. "
+                         f"Source: {link(fact['url'], site(fact['url']))}")
+        if len(news) > BAD_NEWS_SHOWN:
+            lines.append(f"  - And {len(news) - BAD_NEWS_SHOWN} more.")
+        parts.append("\n".join(lines))
+    others = timing.same_prospect(runs, run["name"], run["company"], besides=run["id"])
+    if approved := next((other for other in others if other["status"] == "approved"), None):
+        date = f" on {day(approved['decided_at'])}" if approved["decided_at"] else ""
+        parts.append(f"- **Already approved.** An email to them was approved{date}, in run {approved['id']}. "
+                     "Writing again may look like a mistake.")
+    if (age := timing.days_old(run)) > timing.STALE_DAYS:
+        hook = hook_in_use(run)
+        dated = f" Hook date: {esc(fact_date(hook).rstrip('.'))}." if hook else ""
+        parts.append(f"- **Old research.** This research is {age} days old. News may have changed and they may have "
+                     f"changed jobs, so start a new run before using it.{dated}")
+    if parts:
+        st.warning("**Is now a good time to write?**\n\n" + "\n".join(parts), icon=":material/schedule:")
 
 
 # --- What each step found -------------------------------------------------------------------------
