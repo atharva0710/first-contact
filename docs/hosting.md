@@ -1,7 +1,8 @@
 # Putting the app online
 
 The need: one interviewer opens a link and runs it live, at some point in the next month.
-Prices and pages were read on 26 December 2026. **Nothing has been deployed.**
+Prices and pages were read on 26 December 2026. Since 27 December 2026 the app is
+live on Streamlit Community Cloud at <https://first-contact.streamlit.app/>, behind a password.
 
 ## What the app needs
 

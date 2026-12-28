@@ -30,7 +30,8 @@ Also know this: both older Calven drafts say "Ready to review", but they were wr
 | Case | Run | What it shows |
 | --- | --- | --- |
 | Person has moved job | Ethan Tandowsky, Adyen | Paused: they left Adyen for ElevenLabs. Do not press **Research them at ElevenLabs** (it sends requests and closes this run). |
-| Sensitive news | Gina Mastantuono, ServiceNow | A severance fact is under **Never used**. |
+| Sensitive news | Gina Mastantuono, ServiceNow | **Review** asks "Is now a good time to write?" and shows a severance fact. The same fact is under **Never used**. |
+| Writing to someone twice | Sergey Pashyan (run 6) | **Review** says an email to them was already approved, in run 7. |
 | Draft with a problem | Rick Sykora, Precision Production (run 4) | Review shows **Fix before using**: the subject line is not supported. |
 
 David Smith, Vector Security (run 9, "Needs your decision") is the other pause. It is the run from before the middle-initial fix, so use it only to tell that story.
@@ -41,7 +42,7 @@ David Smith, Vector Security (run 9, "Needs your decision") is the other pause. 
 
 ### 0:00 to 0:30. Start the run
 
-**New run**. Fill **Name**, **Company**, **Role**. Press **Start research**.
+**New run**. Fill **Name**, **Company**, **Role**. Press **Start research**. Calven already has saved runs, so the app asks first: press **Research them again**. ("It noticed I have researched them before, so I don't write to someone twice by accident.")
 
 "A sales rep has a long list and no time to research each person. A generic email gets deleted. This takes a name, company and role, researches public pages, and drafts one email. A person approves it. Nothing is ever sent."
 
@@ -74,7 +75,7 @@ Press **Review the draft**.
 Open **Dashboard**. "Every run, its status, score and hook, and what I decided."
 
 - Press **Ethan Tandowsky**. "They have left the company. The app stops and asks. It does not guess."
-- **Back to all runs**, press **Gina Mastantuono**, open **Choose the hook**. "Layoffs, lawsuits and deaths are never used. Severance is here so the rep knows, but it cannot go in the email."
+- **Back to all runs**, press **Gina Mastantuono**, open **Choose the hook**. "Layoffs, lawsuits and deaths are never used. Severance is here so the rep knows, but it cannot go in the email. Review also asks whether now is a good time to write at all. Knowing when not to write matters too."
 - If there is time, press **Rick Sykora**, or say: "If the checks fail, the draft is shown with its problems."
 
 ### 4:30 to 5:00. Close
@@ -141,7 +142,7 @@ The steps are run and saved by `work` in `pipeline/runner.py`.
 "I tested the checkers on 27 held-out emails, 17 with a mistake and 10 good. Code rules alone flagged 7 of the 17, with 1 false alarm. Adding the AI checker made it 15, with 3 false alarms. Adding the second check made it 16, with 4. I wrote and labelled them myself, so it is a sign and not proof. It tests catching mistakes, not whether a buyer would reply."
 
 **7. Tell us about a real failure you fixed.**
-"Articles said David G. Smith. The app looked for exactly David Smith and said it could not confirm them. A real run found this. Now a middle initial may be there or not, and there is a test for it in `tests/test_names.py`."
+"Articles said David G. Smith. The app looked for exactly David Smith and said it could not confirm them. A real run found this. Now middle initials, titles, accents and common nicknames don't matter, and there are tests for it in `tests/test_names.py`."
 
 **8. Did the checks miss something a person caught?**
 "Yes, on Sergey's draft. It said 'that extra volume', which is a guess stated as fact, and 'without adding headcount', a result we cannot back up. The second check found no worry. I edited it before approving. That is why a person stays in."

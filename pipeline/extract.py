@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from pipeline import clock
 from pipeline.ai import ask
-from pipeline.names import mentions, short_company, simplify
+from pipeline.names import also_written, mentions, short_company, simplify
 from pipeline.research import Prospect
 from pipeline.sources import source_type
 from pipeline.stories import as_text, find_quote, group_stories
@@ -258,7 +258,7 @@ def extract(p: Prospect, pages: list[dict], who: str | None = None) -> tuple[lis
     if not stories:
         return [], []
     content = (
-        f"Today: {clock.today()}\nProspect: {p.name}, {p.role} at {p.company}\n\n{as_text(stories)}"
+        f"Today: {clock.today()}\nProspect: {p.name}, {p.role} at {p.company}{also_written(p.name)}\n\n{as_text(stories)}"
     )
     if who:  # the rep picked one of several people with this name
         content = f"Only this person is the prospect: {who}\nAnyone else with the name is \"other\".\n{content}"

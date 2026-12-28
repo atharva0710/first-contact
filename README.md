@@ -70,6 +70,7 @@ A "hook" is the one fact the email opens with. A "claim" is a sentence about Zam
 - **One hook per email.** The writer gets only that fact and a few cautious guesses, so it is much less likely to mention the others.
 - **Code rules on top of the AI checker.** A model can miss a wrong number or date that a simple rule catches.
 - **The second check only warns.** It gives a probability and no reason, and is sometimes wrong. So it never blocks or approves.
+- **Knowing when not to write.** Review asks "Is now a good time to write?" if there is bad news from the last 180 days (or with no date), if an email to the same person was already approved, or if the research is more than 14 days old. Starting someone a second time asks first and requests nothing until you confirm. These only warn, so the person still decides.
 - **One prospect at a time.** Daily limits are small, and each draft is meant to be read.
 - **Streamlit and SQLite** (a database in one file). Little code, nothing to host, easy to explain.
 
@@ -134,7 +135,9 @@ The careful models have not had this test yet. Six tries on one page is a small 
 - A plain false sentence on a web page, with no instruction in it, looks like any other source. The checks prove that a page said something, not that it is true.
 - Text aimed at an AI is spotted by a list of patterns. Other wording could get past it.
 - Both AI checks are models and can miss things. You can still approve a draft that has problems; the app records that you did.
-- Nicknames are not matched, such as "Dave" for "David".
+- Names are matched without titles, endings such as "Jr.", accents and middle initials, and with about 50 common English nicknames ("Dave" for "David"). Other nicknames, full middle names and "Smith, David" are not matched.
+- Sensitive news is caught by the AI and by a list of phrases in code. Unusual wording can get past the list, and it can flag harmless phrases, such as "fraud prevention".
+- The app cannot know who is already a customer or has asked not to be contacted. That needs Zamp's own records.
 - Job adverts are read from job feeds only for companies on Greenhouse or Lever.
 - The claims about Zamp in `seller.toml` come from public Zamp material. A person at Zamp needs to confirm them.
 - Free limits mean only a few new prospects a day.

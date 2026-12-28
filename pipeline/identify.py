@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from pipeline import clock
 from pipeline.ai import ask
 from pipeline.extract import PLANTED
-from pipeline.names import mentions, names_person, short_company, simplify
+from pipeline.names import also_written, mentions, names_person, short_company, simplify
 from pipeline.research import Prospect
 from pipeline.stories import as_text, find_quote, group_stories
 
@@ -91,6 +91,6 @@ def identify(p: Prospect, pages: list[dict]) -> dict:
     if not any(names_person(p.name, f"{page['title']} {page['text']}") for page in pages):
         return decide(Findings(people=[], other_company_names=[]), stories, p)
     content = (
-        f"Today: {clock.today()}\nProspect: {p.name}, {p.role} at {p.company}\n\n{as_text(stories)}"
+        f"Today: {clock.today()}\nProspect: {p.name}, {p.role} at {p.company}{also_written(p.name)}\n\n{as_text(stories)}"
     )
     return decide(ask(INSTRUCTIONS, content, Findings), stories, p)

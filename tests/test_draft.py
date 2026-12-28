@@ -316,3 +316,10 @@ def test_the_checker_can_report_a_broken_sentence_that_is_really_there():
                       broken_sentences=["We does books.", "Not in the email."])
     assert d.review_problems(email, review, {}) == ['Broken grammar: "We does books."']
     assert d.Review.model_validate({"claims": [], "leaks": []}).broken_sentences == []  # saved answers
+
+
+def test_the_greeting_skips_a_title(monkeypatch):
+    monkeypatch.setattr(d, "ask", lambda instructions, content, shape, **_: (
+        d.Written(subject=GOOD.subject, paragraphs=[GOOD.body]) if shape is d.Written else approve(GOOD)))
+    result = d.write(Prospect("Dr. Amy Lee", "Northwind Foods", "CFO"), "CFO", JUDGED)
+    assert result["email"].startswith("Hi Amy,")

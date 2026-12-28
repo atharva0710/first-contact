@@ -17,7 +17,7 @@ import requests
 
 from pipeline import clock
 from pipeline.cache import DAY, cached
-from pipeline.names import mentions, names_person, short_company
+from pipeline.names import mentions, names_person, plain_name, short_company
 from pipeline.sources import STRENGTH, is_on, source_type
 from pipeline.stories import GAP, group_stories, iso_date
 
@@ -87,6 +87,7 @@ class Research:
 def build_searches(p: Prospect) -> dict[str, dict]:
     """One entry per search. News searches are limited to the last year."""
     company = short_company(p.company)
+    name = plain_name(p.name)  # pages rarely write "Dr." or "Jr.", so an exact search for them finds less
     news = {
         "topic": "news",
         "time_range": "year",
@@ -95,7 +96,7 @@ def build_searches(p: Prospect) -> dict[str, dict]:
     }
     return {
         "identity": {
-            "query": f'"{p.name}" {company} {p.role}',
+            "query": f'"{name}" {company} {p.role}',
             "exclude_domains": CONTACT_DOMAINS,
         },
         "company_news": {"query": f'"{company}" announces', **news},
@@ -115,7 +116,7 @@ def build_searches(p: Prospect) -> dict[str, dict]:
             "exclude_domains": ["linkedin.com", *NOISE_DOMAINS, *CONTACT_DOMAINS],
         },
         "interviews": {
-            "query": f'"{p.name}" "{company}" interview podcast finance',
+            "query": f'"{name}" "{company}" interview podcast finance',
             "exclude_domains": CONTACT_DOMAINS,
         },
     }

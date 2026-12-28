@@ -16,7 +16,7 @@ from pipeline import clock
 from pipeline.ai import FAST_MODELS, ask
 from pipeline.extract import LINK, numbers
 from pipeline.judge import CAUTIOUS, SENSITIVE, age_in_days, date_basis, level, load_seller
-from pipeline.names import simplify
+from pipeline.names import plain_name, simplify
 from pipeline.research import Prospect
 
 SHORTEST, LONGEST = 50, 130  # words, without greeting and sign-off
@@ -414,7 +414,7 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
     # On a tie, keep the later draft: it was written to fix the first one's problems.
     best = min(reversed(attempts), key=lambda attempt: len(attempt["problems"]))
     status = "needs_attention" if best["problems"] else "ready" if hook else "low_confidence"
-    first_name = p.name.split()[0]
+    first_name = plain_name(p.name).split()[0]
     return {
         "status": status,
         "subject": best["subject"],

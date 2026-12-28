@@ -6,7 +6,8 @@ from datetime import datetime
 import streamlit as st
 
 from pipeline import runner, store
-from views.components import (STATUS, badge, esc, hook_in_use, show_next_action, show_notice, show_steps, status_of, when)
+from views.components import (STATUS, badge, esc, hook_in_use, show_next_action, show_notice, show_steps, show_timing,
+                              status_of, when)
 
 GROUPS = {
     "All": None,
@@ -77,6 +78,7 @@ if "open_run" in st.session_state:  # set by Review's "Open the approved email" 
     st.session_state.shown_run = st.session_state.pop("open_run")
 run = next((run for run in runs if run["id"] == st.session_state.get("shown_run")), None)
 if run:
+    st.session_state.pop("asked", None)  # a run has been opened, so New run's question is out of date
     st.button("Back to all runs", icon=":material/arrow_back:", on_click=st.session_state.pop, args=("shown_run",))
 else:
     show_decisions(runs)
@@ -115,6 +117,8 @@ badge(run)
 source = "Imported from a command-line run, so step times weren't recorded." if run["imported_from"] else ""
 st.caption(f"{esc(run['role'])}. Started {when(run['created_at'])}. {source} {esc(run['note'] or '')}")
 
+if run["status"] == "approved":  # this is the email the rep would copy and send
+    show_timing(run, runs)
 if run["final_email"]:
     st.markdown("**Approved email**" if run["status"] == "approved" else "**Rejected email**")
     st.code(f"Subject: {run['final_subject']}\n\n{run['final_email']}", language=None, wrap_lines=True)
