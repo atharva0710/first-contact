@@ -37,7 +37,7 @@ choosing the cut-off again.
 | Gemini 3.8 Flash | 20 | careful steps, first backup |
 | Gemini 3.6 Flash | 20 | careful steps, second backup |
 | Gemini Hydrogen | 20 | not used |
-| Gemini 3.5 Flash-Lite | 500 | writing and checking, and every step in prototype mode |
+| Gemini 3.5 Flash-Lite | 500 | writing and checking, last backup for careful steps, and every step in prototype mode |
 | Gemini 3.1 Flash-Lite | 500 | not used |
 
 These are the account's own figures, given by its owner. Google does

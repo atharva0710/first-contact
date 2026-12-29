@@ -25,8 +25,8 @@ def show_decisions(runs: list[dict]) -> None:
         return
     approved = [run["edits"] for run in decided if run["status"] == "approved"]
     reasons = Counter(run["reject_reason"] or "reason not recorded" for run in decided if run["status"] == "rejected")
-    unchanged = sum(e is not None and not e["changed"] for e in approved)
-    edited = sum(e is not None and e["changed"] for e in approved)
+    edited = sum(e is not None and bool(e["changed"] or e.get("rewrites")) for e in approved)
+    unchanged = sum(e is not None for e in approved) - edited
     parts = [f"{unchanged} approved unchanged", f"{edited} approved after edits"]
     if unknown := len(approved) - unchanged - edited:
         parts.append(f"{unknown} approved, edits not recorded")
@@ -50,6 +50,8 @@ def show_decision(run: dict) -> None:
         for label, texts in (("Added", edits["added"]), ("Removed", edits["removed"])):
             for text in texts:
                 st.markdown(f"- {label}: {esc(text)}")
+    if edits and edits.get("rewrites"):
+        st.markdown(f"Rewrites you asked for: {edits['rewrites']}")
 
 
 def open_row(ids: list[int]) -> None:

@@ -17,10 +17,11 @@ URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # Tested on the same prospects: the fast model writes and checks well, but it misidentified two of
 # three people and missed the best hook. Free limits on this account: 20 requests a day for each careful
 # model and 500 for the fast one. Each new prospect uses 3 careful requests.
-# Each model has its own daily limit, so when one runs out or is overloaded we move to the next. The two backups have
+# Each model has its own daily limit, so when one runs out or is overloaded we move to the next. The backups have
 # not been compared with gemini-helium, so the app always shows which model did each step.
-CAREFUL_MODELS = ("gemini-helium", "gemini-3.8-flash", "gemini-3.6-flash")  # identify, extract, judge
+# The fast model is the last resort: weaker results for you to check are better than a stopped run.
 FAST_MODELS = ("gemini-3.5-flash-lite",)  # write, check
+CAREFUL_MODELS = ("gemini-helium", "gemini-3.8-flash", "gemini-3.6-flash", *FAST_MODELS)  # identify, extract, judge
 
 def prototype_mode() -> bool:
     """PROTOTYPE_MODE=on uses the fast model for every step: many more tries a day, but weaker results."""
@@ -66,6 +67,7 @@ WHY_SKIPPED = {
 }
 ANSWER_SECONDS = 120
 SKIP_BUSY_SECONDS = 5 * 60
+WAITS = (10, 30, 60)  # seconds before the 2nd, 3rd and 4th try, so they don't all land in one busy spell
 _busy_until: dict[str, tuple[float, str]] = {}  # model -> (when to try it again, why it was skipped)
 _used_up: dict[str, str] = {}  # model -> the Pacific date its limit ran out
 _this_thread = threading.local()
@@ -99,10 +101,10 @@ def _skip(model: str, why: str) -> None:
 def _wait_time(message: str, attempt: int) -> float:
     """Seconds to wait before trying again. Gemini often says how long: "Please retry in 13s"."""
     match = re.search(r"retry in (\d+(?:\.\d+)?)s", message)
-    return min(float(match[1]) + 1, 65) if match else 5 * attempt
+    return min(float(match[1]) + 1, 65) if match else WAITS[attempt - 1]
 
 
-def _send(body: dict, key: str, has_backup: bool, attempts: int = 3) -> str:
+def _send(body: dict, key: str, has_backup: bool, attempts: int = len(WAITS) + 1) -> str:
     """Make one Gemini call and return its text. Retries temporary failures, unless a backup can take over."""
     headers = {"x-goog-api-key": key, "Api-Revision": "2026-05-20"}
     for attempt in range(1, attempts + 1):
@@ -189,6 +191,8 @@ def ask(
     busy = {}
     for model in to_try:
         body = {"model": model, **request}
+        if model in FAST_MODELS and len(models) > 1:  # standing in for a careful model, so let it think more
+            body["generation_config"] = {"thinking_level": "high"}
         try:
             answer = cached("gemini", body, lambda: call(body, model != to_try[-1]), max_age=30 * DAY)
         except DailyLimit:

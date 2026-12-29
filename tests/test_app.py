@@ -81,13 +81,14 @@ def two_hooks(run_id, **judged):
 
 def redraft_now(monkeypatch, problem=None):
     """Run the redraft at once instead of in the background."""
-    def write(p, role, judged, hook_id):
+    def write(p, role, judged, hook_id, change):
         if problem:
             raise AIError(problem)
-        return {**DRAFT, "subject": "Plant", "email": "Hi Priya,\n\nA new one.\n\nBest,\n[Your name]", "hook": hook_id}
+        return {**DRAFT, "subject": "Plant", "email": "Hi Priya,\n\nA new one.\n\nBest,\n[Your name]", "hook": hook_id,
+                "request": change["request"] if change else None, "seen": change}
 
-    def redraft(run_id, hook_id):
-        runner.rewrite(run_id, hook_id)
+    def redraft(run_id, hook_id, change=None):
+        runner.rewrite(run_id, hook_id, change)
         runner._active.clear()
         return True
 
@@ -112,6 +113,45 @@ def test_using_another_hook_shows_the_new_draft_and_keeps_the_old_one(monkeypatc
     assert list(dashboard.dataframe[0].value["Hook"]) == ["It opened a plant."]
     button(app, "Approve").click().run()
     assert store.get(run_id)["final_subject"] == "Plant" and not store.get(run_id)["edits"]["changed"]
+
+
+def test_the_rep_can_ask_for_a_change_and_their_own_edits_go_with_it(monkeypatch):
+    run_id = add()
+    redraft_now(monkeypatch)
+    app = open_page("review.py")
+    app.text_area[0].set_value("Hi Priya,\n\nMy own words.\n\nBest,\nAtharva").run()
+    next(box for box in app.text_input if box.label == "What should change?").set_value("isko *chhota* karo")
+    button(app, "Rewrite").click().run()
+    assert not app.exception
+    draft = store.get(run_id)["steps"]["draft"]["output"]
+    assert draft["seen"] == {"request": "isko *chhota* karo", "subject": "Subject", "email": "Hi Priya,\n\nMy own words.\n\nBest,\nAtharva"}
+    assert draft["hook"] == 1 and "A new one." in app.text_area[0].value
+    assert "You asked for: " + esc("isko *chhota* karo") in texts(app) and "My own words." in texts(app)
+    button(app, "Shorter").click().run()
+    assert "shorter" in store.get(run_id)["steps"]["draft"]["output"]["request"]
+    button(app, "Approve").click().run()
+    assert store.get(run_id)["edits"]["rewrites"] == 2
+    assert "0 approved unchanged, 1 approved after edits" in texts(open_page("dashboard.py"))
+    assert "Rewrites you asked for: 2" in texts(open_page("dashboard.py", shown_run=run_id))
+
+
+def test_an_empty_request_changes_nothing(monkeypatch):
+    run_id = add()
+    monkeypatch.setattr(runner, "redraft", lambda *_: pytest.fail("nothing was asked"))
+    app = open_page("review.py")
+    button(app, "Rewrite").click().run()
+    assert app.toast[0].value == "Write what should change first."
+    assert store.get(run_id)["steps"]["draft"]["output"] == DRAFT
+
+
+def test_a_request_that_cannot_start_is_not_lost(monkeypatch):
+    add()
+    monkeypatch.setattr(runner, "redraft", lambda *_: False)
+    app = open_page("review.py")
+    next(box for box in app.text_input if box.label == "What should change?").set_value("Be direct")
+    button(app, "Rewrite").click().run()
+    assert "Another run is in progress" in app.toast[0].value
+    assert next(box for box in app.text_input if box.label == "What should change?").value == "Be direct"
 
 
 def test_a_failed_redraft_keeps_the_draft_and_the_edits(monkeypatch):
@@ -434,6 +474,19 @@ def test_a_prototype_run_stays_marked_after_the_mode_is_off(name, key):
     assert "Confirm the person, Extract facts." in note
     if name == "new_run.py":
         assert any("Extract facts** (1s, Gemini 3.5 Flash Lite)" in e.label for e in app.expander)
+
+
+def test_the_fast_model_as_last_backup_is_labelled_only_where_it_stood_in():
+    run_id = add()
+    output = {**store.get(run_id)["steps"]["judge"]["output"],
+              "skipped_models": [{"model": "gemini-helium", "why": "overloaded"}]}
+    store.save_step(run_id, "judge", output, 2.0, models=["gemini-3.5-flash-lite"])
+    store.save_step(run_id, "draft", DRAFT, 1.0, models=["gemini-3.5-flash-lite"])  # its normal job
+    app = open_page("new_run.py", run_id=run_id)
+    assert [e.label.split("**")[1] for e in app.expander if "Lite as backup" in e.label] == ["Choose the hook"]
+    [note] = [w.value for w in app.warning if "careful steps" in w.value]
+    assert "The last backup was used" in note and "Prototype" not in note
+    assert "Write and check" not in model_note(app)
 
 
 def test_a_normal_run_is_not_marked_as_a_prototype():
