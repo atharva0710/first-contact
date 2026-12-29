@@ -60,14 +60,17 @@ Existing: `use, score, ratings, reason, limited_by, claim`.
   None means `judged["best_hook"]`. A given id must be a fact whose use is "hook", otherwise `ValueError`.
 - Output fields do not change: `status, subject, email, problems, claims, hook, source, attempts`.
   `hook` is the id of the fact really used. Screens must use it, not `best_hook`, to show the evidence.
-- `check(email, role, p, hook, claim, facts)` keeps its signature.
+- `write(..., change=None)`: what the rep asked for, `{"request", "subject", "email"}`, with the email as it stands on
+  screen. The output's `request` is that text, or None. The greeting and sign-off on screen are kept.
+- `check(email, role, p, hook, claim, facts, length=LENGTH)`: after a request, 25 to 200 words are allowed, not 50 to 130.
 
 ## Runner, store and screens
 
-- `runner.redraft(run_id: int, hook_id: int) -> bool` (new): in the background, reruns only the draft step with
-  that hook. False if another run is working. Only for runs waiting for review.
+- `runner.redraft(run_id, hook_id, change=None) -> bool`: in the background, reruns only the draft step with
+  that hook, or with that change. False if another run is working. Only for runs waiting for review.
 - The new draft output has `earlier` (new): the previous draft outputs, oldest first, without their own `earlier`.
   If the redraft fails, the old draft and its status stay, and the rep sees why.
+- A decided run's `edits` has `rewrites`: how many changes the rep asked for. Older runs don't have it.
 - The draft output also has `second_check`: `{"worried": [words to show]}` or `{"failed": why}`. It is only a note: it
   never changes the problems, the status or the email. Old runs don't have it.
 - `store` gains columns by migration (new): `reject_reason TEXT`, `edits TEXT` (JSON). Old databases must open.
@@ -79,6 +82,7 @@ Existing: `use, score, ratings, reason, limited_by, claim`.
 
 - `ask(instructions, content, shape, reads_pages=True, models=None)`: None means `careful_models()`:
   `CAREFUL_MODELS`, or `FAST_MODELS` when `PROTOTYPE_MODE` is on. Saved answers are kept per model.
+  The fast model is also last in `CAREFUL_MODELS`. Standing in there, it is sent `thinking_level: high`.
 
 ## Settings (environment variables)
 

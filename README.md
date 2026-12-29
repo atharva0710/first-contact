@@ -55,7 +55,7 @@ The central idea: **the AI reads, rates and writes. Ordinary code checks quotes,
 | Choose the hook | Facts, role, what Zamp sells | Rates each fact and may flag it as sensitive | Works out a score and a level for each fact from fixed rules. |
 | Write and check | One hook, one claim about Zamp | A writer drafts. A second call lists every claim and whether it is supported. | Length, numbers, dates, old news worded as new, links, sensitive words and more. One rewrite if anything fails. |
 | Second check | The finished email | A different model answers six yes or no questions | Shows "Look closer" if a probability reaches 0.45. It changes nothing. |
-| Review by a person | Draft and evidence | Nothing, unless you re-check an edit or pick another fact | Saves your decision, your edits and your reason for rejecting. |
+| Review by a person | Draft and evidence | Nothing, unless you ask for a change in your own words, re-check an edit or pick another fact | Checks every new version again. Saves your decision, your edits and your reason for rejecting. |
 
 A "hook" is the one fact the email opens with. A "claim" is a sentence about Zamp from `seller.toml`, the only things the email may say about Zamp.
 
@@ -63,9 +63,10 @@ A "hook" is the one fact the email opens with. A "claim" is a sentence about Zam
 
 - **Free tiers only.** Limits seen on this account: 20 requests a day for each careful model, 500 for the fast one, 10,000 for the second check. A new prospect normally uses 7 Tavily credits (Tavily's unit of use), 3 careful Gemini requests, 2 to 4 fast ones and 1 second check.
 - **Careful models for the first three AI steps.** The fast model was not accurate enough for them (see the test results below).
-- **Backup models.** If the first careful model is busy or used up, the next one is tried. The screen says which model did each step.
+- **Backup models.** If the first careful model is busy or used up, the next one is tried. The fast model is the last resort, set to think harder, and the screen then warns you. The screen says which model did each step.
 - **Every step and answer is saved.** A failed run continues from the step that failed. Repeating the same request on the same day reuses the saved answer. The next day it asks again, because today's date is part of each request to the careful models.
 - **Three levels of facts.** *Used automatically*, *your choice, with care* (for example old, undated or about debt), and *never used* (for example layoffs, lawsuits, deaths). Code assigns the level by fixed rules, using the AI's ratings. A sensitive flag from the AI is always obeyed.
+- **The person can ask for anything.** On Review, type what should change, or press Shorter, Longer or Warmer. The AI starts from the email on screen, including your edits. Something you ask for is kept even if a check flags it, and you decide. The checks can miss things: in one try, Longer added "without adding headcount", which only a new code rule now catches.
 - **A visible score.** Relevance to the role counts 35, fit with Zamp 30, how recent 15, source 10, how specific 10. Under 60 out of 100 is never used automatically.
 - **One hook per email.** The writer gets only that fact and a few cautious guesses, so it is much less likely to mention the others.
 - **Code rules on top of the AI checker.** A model can miss a wrong number or date that a simple rule catches.
@@ -141,7 +142,7 @@ The careful models have not had this test yet. Six tries on one page is a small 
 - Job adverts are read from job feeds only for companies on Greenhouse or Lever.
 - The claims about Zamp in `seller.toml` come from public Zamp material. A person at Zamp needs to confirm them.
 - Free limits mean only a few new prospects a day.
-- When Google is overloaded, a run can stop part-way, and each refused request may still count against the daily limit (we have not checked). Finished steps are saved, and **Continue from this step** carries on later.
+- When Google is overloaded, a run can still stop part-way (the last model is tried 4 times, waiting 10, 30 and 60 seconds), and each refused request may still count against the daily limit (we have not checked). Finished steps are saved, and **Continue from this step** carries on later.
 - The backup models were not compared with the first one.
 - One run at a time, on one computer.
 

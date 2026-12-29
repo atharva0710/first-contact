@@ -116,7 +116,7 @@ def test_backups_take_over_in_order_and_used_up_models_are_not_asked_again(post)
     ai.start_recording_models()
     assert ai.ask("rules", "pages", Answer).word == "a"
     assert ai.ask("rules", "more pages", Answer).word == "b"
-    assert [body["model"] for body in sent] == [*ai.CAREFUL_MODELS, ai.CAREFUL_MODELS[2]]
+    assert [body["model"] for body in sent] == [*ai.CAREFUL_MODELS[:3], ai.CAREFUL_MODELS[2]]
     assert ai.models_used() == [ai.CAREFUL_MODELS[2]]
 
 
@@ -139,10 +139,10 @@ def test_saved_answers_still_work_when_the_limit_is_used_up(post):
 
 def test_all_limits_used_up_gives_a_clear_message(post):
     queue, sent = post
-    queue += [Reply(429, text=DAY_LIMIT)] * 3
+    queue += [Reply(429, text=DAY_LIMIT)] * 4
     with pytest.raises(ai.AIError, match="used up.*reset at midnight Pacific"):
         ai.ask("rules", "pages", Answer)
-    assert len(sent) == 3
+    assert len(sent) == 4
 
 
 def test_other_errors_do_not_switch_models(post):
@@ -158,20 +158,33 @@ def test_an_overloaded_model_hands_over_at_once_and_is_skipped_for_a_while(post)
     queue += [Reply(429, text=DAY_LIMIT), Reply(503), answer('{"word": "a"}'), answer('{"word": "b"}')]
     assert ai.ask("rules", "pages", Answer).word == "a"
     assert ai.ask("rules", "more", Answer).word == "b"
-    assert [body["model"] for body in sent] == [*ai.CAREFUL_MODELS, ai.CAREFUL_MODELS[2]]
+    assert [body["model"] for body in sent] == [*ai.CAREFUL_MODELS[:3], ai.CAREFUL_MODELS[2]]
 
 
-def test_the_last_model_retries_and_its_error_is_shown(post):
+def test_the_last_model_retries_and_its_error_is_shown(post, monkeypatch):
     queue, sent = post
-    queue += [Reply(429, text=DAY_LIMIT)] + [Reply(503)] * 4
-    with pytest.raises(ai.AIError, match="Gave up after 3 attempts.*503"):
+    queue += [Reply(429, text=DAY_LIMIT)] + [Reply(503)] * 6
+    waits = []
+    monkeypatch.setattr("time.sleep", waits.append)
+    with pytest.raises(ai.AIError, match="Gave up after 4 attempts: gemini-3.5-flash-lite.*503"):
         ai.ask("rules", "pages", Answer)
-    assert len(sent) == 5
+    assert [body["model"] for body in sent] == [*ai.CAREFUL_MODELS, *ai.FAST_MODELS * 3]
+    assert waits == [10, 30, 60]
+
+
+def test_the_fast_model_stands_in_last_and_thinks_harder_only_then(post):
+    queue, sent = post
+    queue += [Reply(503)] * 3 + [answer('{"word": "lite"}'), answer('{"word": "email"}')]
+    ai.start_recording_models()
+    assert ai.ask("rules", "pages", Answer).word == "lite"
+    assert ai.models_used() == [*ai.FAST_MODELS] and len(ai.models_skipped()) == 3
+    ai.ask("rules", "write", Answer, models=ai.FAST_MODELS)
+    assert [body.get("generation_config") for body in sent] == [None] * 3 + [{"thinking_level": "high"}, None]
 
 
 def test_busy_and_used_up_models_together_give_an_accurate_message(post):
     queue, sent = post
-    queue += [Reply(429, text=DAY_LIMIT), Reply(503), Reply(429, text=DAY_LIMIT)]
+    queue += [Reply(429, text=DAY_LIMIT), Reply(503), Reply(429, text=DAY_LIMIT), Reply(429, text=DAY_LIMIT)]
     with pytest.raises(ai.AIError, match="gemini-3.8-flash was overloaded.*Try again in a few minutes"):
         ai.ask("rules", "pages", Answer)
 

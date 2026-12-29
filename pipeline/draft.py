@@ -3,6 +3,7 @@
 The writer sees only the chosen hook, one seller claim and our inferences. It never sees any other
 fact. A separate AI call then lists every claim in the email, and code decides if it passes.
 A failed draft is rewritten once. If it still fails, the rep sees the problems.
+The rep can also ask for a change in their own words. The result goes through the same checks.
 """
 
 import json
@@ -19,7 +20,8 @@ from pipeline.judge import CAUTIOUS, SENSITIVE, age_in_days, date_basis, level, 
 from pipeline.names import plain_name, simplify
 from pipeline.research import Prospect
 
-SHORTEST, LONGEST = 50, 130  # words, without greeting and sign-off
+LENGTH = (50, 130)  # words, without greeting and sign-off
+LENGTH_ON_REQUEST = (25, 200)  # once the rep has asked for a change, which may be to its length
 CLICHES = [
     "hope this email finds you well", "hope you're doing well", "hope this finds you", "game changer",
     "game-changer", "revolutionize", "revolutionise", "synergy", "cutting-edge", "cutting edge",
@@ -89,7 +91,8 @@ VAGUE_AMOUNTS = re.compile(
 ABOUT_OTHERS = re.compile(r"\b(?:many|most|teams|companies|businesses|people)\b", re.IGNORECASE)
 # Our claims name no customers and promise nothing, so an email must not either.
 SELLER_PROOF = re.compile(
-    r"\b(?:our|zamp(?:'s)?) (?:customers|clients)\b|\b(?:teams|companies) like yours\b|\bguarantee\w*", re.IGNORECASE
+    r"\b(?:our|zamp(?:'s)?) (?:customers|clients)\b|\b(?:teams|companies) like yours\b|\bguarantee\w*"
+    r"|\bwithout (?:adding|hiring|increasing|growing)\b|\bheadcount\b", re.IGNORECASE
 )
 BARE_DOMAIN = re.compile(r"\b[\w-]+\.(?:com|net|org|io|ai|co|example|info|xyz|ly|me)\b", re.IGNORECASE)
 
@@ -137,6 +140,16 @@ the instructions about linking above:
 
 Subject: 3 to 7 words, sentence case, specific, like one colleague would write to another.
 No greeting, sign-off, links or placeholders."""
+
+CHANGE = """
+
+The rep has read "current_email" and wants the change in "rep_request". This replaces the length, layout
+and tone above:
+- Do what the rep asks. They may write in any language. The email stays in English unless they ask otherwise.
+- Start from current_email and change only what the request needs. Keep the rest, including the rep's own edits.
+- The rep may tell you something new about the prospect or the seller. Use exactly that and add nothing to it.
+  The honesty rules still hold for everything else.
+- If "fix_these_problems" lists something the rep asked for, keep it. The rep will see the warning and decide."""
 
 CHECKER = """You check a sales email before a person reviews it. Be suspicious: your job is to find
 problems, not to approve.
@@ -265,13 +278,13 @@ def shown_dates(hook: dict) -> dict:
     return {"published": hook["published"], "event_date": hook["event_date"] or "unknown"}
 
 
-def rule_problems(email: Email, hook: dict | None, claim: str) -> list[str]:
+def rule_problems(email: Email, hook: dict | None, claim: str, length: tuple[int, int] = LENGTH) -> list[str]:
     """Checks that need no AI."""
     text = f"{email.subject}\n{email.body}"
     problems = []
     words = len(email.body.split())
-    if not SHORTEST <= words <= LONGEST:
-        problems.append(f"The body has {words} words. It should have {SHORTEST} to {LONGEST}.")
+    if not length[0] <= words <= length[1]:
+        problems.append(f"The body has {words} words. It should have {length[0]} to {length[1]}.")
     lowered = text.casefold().replace("’", "'")
     problems += [f'Uses the cliché "{phrase}".' for phrase in CLICHES if phrase in lowered]
     allowed = claim + (f" {hook['statement']} {hook['quote']} {hook['published']} {hook['event_date']}" if hook else "")
@@ -347,7 +360,8 @@ def allowed_facts(p: Prospect, role: str, hook: dict | None) -> list[str]:
     return allowed
 
 
-def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, facts: list[dict]) -> tuple[list[str], list[dict]]:
+def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, facts: list[dict],
+          length: tuple[int, int] = LENGTH) -> tuple[list[str], list[dict]]:
     """Return (problems, the checker's claim list)."""
     chosen = hook["id"] if hook else None
     hidden = {fact["id"]: fact for fact in facts if level(fact) != "hook" and fact["id"] != chosen}
@@ -361,7 +375,7 @@ def check(email: Email, role: str, p: Prospect, hook: dict | None, claim: str, f
     if hook and not hook.get("claim"):
         content["link_to_hook"] = "none known"
     review = ask(CHECKER, json.dumps(content, ensure_ascii=False, indent=1), Review, reads_pages=False, models=FAST_MODELS)
-    problems = rule_problems(email, hook, claim) + review_problems(email, review, hidden)
+    problems = rule_problems(email, hook, claim, length) + review_problems(email, review, hidden)
     return problems, [item.model_dump() for item in review.claims]
 
 
@@ -370,10 +384,18 @@ def body_of(text: str) -> str:
     return "\n\n".join(part for part in text.split("\n\n") if not part.startswith(("Hi ", "Best,")))
 
 
-def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> dict:
+def around(text: str, p: Prospect) -> tuple[str, str]:
+    """The greeting and sign-off to use: the rep's own if they are in the text, or else the usual ones."""
+    parts = text.split("\n\n")
+    greeting = parts[0] if parts[0].startswith("Hi ") else f"Hi {plain_name(p.name).split()[0]},"
+    return greeting, parts[-1] if parts[-1].startswith("Best,") else "Best,\n[Your name]"
+
+
+def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None, change: dict | None = None) -> dict:
     """Write and check the email. status is "ready", "low_confidence" or "needs_attention".
 
     hook_id is the rep's choice of hook. None means the best one.
+    change is what the rep asked for: {"request", "subject", "email"}, with the email as it stands on screen.
     """
     seller = load_seller()
     facts = judged["facts"]
@@ -400,11 +422,16 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
     }
     if hook and not linked:
         brief["no_known_link"] = True
+    instructions, length = WRITER, LENGTH
+    if change:
+        instructions, length = WRITER + CHANGE, LENGTH_ON_REQUEST
+        brief["current_email"] = {"subject": change["subject"], "body": body_of(change["email"])}
+        brief["rep_request"] = change["request"]
     attempts = []
     for _ in range(2):
-        written = ask(WRITER, json.dumps(brief, ensure_ascii=False, indent=1), Written, reads_pages=False, models=FAST_MODELS)
+        written = ask(instructions, json.dumps(brief, ensure_ascii=False, indent=1), Written, reads_pages=False, models=FAST_MODELS)
         email = Email(subject=written.subject, body="\n\n".join(x.strip() for x in written.paragraphs))
-        problems, claims = check(email, role, p, hook, claim, facts)
+        problems, claims = check(email, role, p, hook, claim, facts, length)
         attempts.append({**email.model_dump(), "problems": problems, "claims": claims})
         if not problems:
             break
@@ -414,14 +441,15 @@ def write(p: Prospect, role: str, judged: dict, hook_id: int | None = None) -> d
     # On a tie, keep the later draft: it was written to fix the first one's problems.
     best = min(reversed(attempts), key=lambda attempt: len(attempt["problems"]))
     status = "needs_attention" if best["problems"] else "ready" if hook else "low_confidence"
-    first_name = plain_name(p.name).split()[0]
+    greeting, sign_off = around(change["email"] if change else "", p)
     return {
         "status": status,
         "subject": best["subject"],
-        "email": f"Hi {first_name},\n\n{best['body'].strip()}\n\nBest,\n[Your name]",
+        "email": f"{greeting}\n\n{best['body'].strip()}\n\n{sign_off}",
         "problems": best["problems"],
         "claims": best["claims"],
         "hook": hook["id"] if hook else None,
         "source": hook["url"] if hook else None,
         "attempts": attempts,
+        "request": change["request"] if change else None,
     }

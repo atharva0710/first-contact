@@ -102,7 +102,7 @@ def written(hook_id):
 def test_a_redraft_reruns_only_the_draft_and_keeps_the_earlier_one(steps, monkeypatch):
     run_id = drafted(steps)
     asked = []
-    monkeypatch.setattr(runner, "write", lambda p, role, judged, hook_id: asked.append(hook_id) or written(hook_id))
+    monkeypatch.setattr(runner, "write", lambda p, role, judged, hook_id, change: asked.append(hook_id) or written(hook_id))
     monkeypatch.setattr(runner, "look_closer", lambda *_: {"worried": []})
     steps[1].clear()
     runner.rewrite(run_id, 2)

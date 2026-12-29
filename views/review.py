@@ -6,7 +6,7 @@ import streamlit as st
 
 from pipeline import runner, store
 from pipeline.ai import AIError
-from pipeline.draft import Email, body_of, check, claim_for
+from pipeline.draft import LENGTH, LENGTH_ON_REQUEST, Email, body_of, check, claim_for
 from pipeline.edits import compare
 from pipeline.judge import cautions, level, load_seller
 from pipeline.second_check import look_closer
@@ -17,11 +17,22 @@ from views.components import (badge, esc, fact_date, hook_in_use, link, show_fit
 KINDS = {"about_prospect": "About them", "guess": "Our guess", "about_seller": "About Zamp",
          "general": "General", "courtesy": "No claim"}
 REASONS = ["Wrong person", "Weak hook", "Something is untrue", "Sounds generic", "Not a good fit", "Other"]
+SHORTCUTS = {
+    "Shorter": "Make it shorter: 35 to 55 words. Keep the question.",
+    "Longer": "Make it a little longer: 90 to 120 words. Explain the points already there more fully, in plain words. "
+              "Add no new benefit, result, need or fact about them or the seller.",
+    "Warmer": "Make it warmer and more personal, without flattery. Keep the length about the same.",
+}
 
 
 def version_of(draft: dict) -> int:
     """0 for the first draft, 1 after one redraft. Each version gets its own boxes on screen."""
     return len(draft.get("earlier", []))
+
+
+def requests_in(draft: dict) -> int:
+    """How many times the rep asked for a change, up to this draft."""
+    return sum(bool(d.get("request")) for d in [*draft.get("earlier", []), draft])
 
 
 def decide(run_id: int, version: int, decision: str, note: str | None, reason: str | None = None) -> None:
@@ -33,7 +44,7 @@ def decide(run_id: int, version: int, decision: str, note: str | None, reason: s
     subject, text = st.session_state[f"subject{run_id}-{version}"], st.session_state[f"email{run_id}-{version}"]
     store.update(run_id, status=decision, decided_at=store.now(), note=note, error=None,
                  final_subject=subject, final_email=text, reject_reason=reason,
-                 edits=compare(draft["subject"], draft["email"], subject, text))
+                 edits={**compare(draft["subject"], draft["email"], subject, text), "rewrites": requests_in(draft)})
     st.session_state.pop("review_id", None)
     st.session_state.decided = "Draft approved." if decision == "approved" else f"Draft rejected: {reason}."
     st.session_state.decided_id = run_id
@@ -43,13 +54,22 @@ def open_decided(run_id: int) -> None:
     st.session_state.open_run = run_id
 
 
-def use_hook(run_id: int, draft: dict, hook_id: int) -> None:
+def new_draft(run_id: int, draft: dict, hook_id: int | None, request: str | None = None) -> None:
+    """Write again with another hook, or with a change to the email as it stands on screen."""
     version = version_of(draft)
     subject, text = st.session_state[f"subject{run_id}-{version}"], st.session_state[f"email{run_id}-{version}"]
-    if not runner.redraft(run_id, hook_id):
+    change = {"request": request, "subject": subject, "email": text} if request else None
+    if not runner.redraft(run_id, hook_id, change):
         st.session_state.notice = "Another run is in progress. Try again when it finishes."
     elif (subject, text) != (draft["subject"], draft["email"]):
         st.session_state[f"kept{run_id}"] = {"version": version, "subject": subject, "text": text}
+
+
+def ask_for_change(run_id: int, draft: dict, hook_id: int | None) -> None:
+    if request := st.session_state[f"request{run_id}-{version_of(draft)}"].strip():
+        new_draft(run_id, draft, hook_id, request)
+    else:
+        st.session_state.notice = "Write what should change first."
 
 
 @st.fragment(run_every=1)
@@ -70,6 +90,8 @@ def show_earlier(run_id: int, draft: dict, facts: list[dict]) -> None:
         for old in reversed(draft["earlier"]):
             hook = next((f for f in facts if f["id"] == old.get("hook")), None)
             st.markdown(f"**Hook:** {esc(hook['statement']) if hook else 'none'}")
+            if old.get("request"):
+                st.markdown(f"**You asked for:** {esc(old['request'])}")
             st.code(f"Subject: {old['subject']}\n\n{old['email']}", language=None, wrap_lines=True)
             for problem in old.get("problems", []):
                 st.markdown(f"- :red[Problem:] {esc(problem)}")
@@ -97,10 +119,11 @@ def recheck(run: dict, subject: str, text: str) -> None:
     hook = hook_in_use(run)
     claim = claim_for(hook, load_seller())
     email = Email(subject=subject, body=body_of(text))
+    length = LENGTH_ON_REQUEST if requests_in(run["steps"]["draft"]["output"]) else LENGTH
     with st.spinner("Checking your version"):
         try:
             problems, claims = check(email, runner.role(run), runner.prospect(run), hook, claim,
-                                     run["steps"]["judge"]["output"]["facts"])
+                                     run["steps"]["judge"]["output"]["facts"], length)
         except AIError as error:
             st.error(esc(error))
             return
@@ -145,6 +168,7 @@ run = next(run for run in waiting if run["id"] == run_id)
 draft = run["steps"]["draft"]["output"]
 judged = run["steps"]["judge"]["output"]
 hook = hook_in_use(run)
+in_use = draft.get("hook", judged["best_hook"])
 version = version_of(draft)
 busy = bool(working.get("redraft")) and working.get("run_id") == run_id
 
@@ -186,6 +210,19 @@ with email:
         st.rerun()
     st.caption("Approving saves this version. It does not send anything.")
     with st.container(border=True):
+        st.markdown("**Ask for a change.** The AI rewrites the email above, including your own edits, and checks it again.")
+        with st.form(f"change{run_id}-{version}", border=False):
+            st.text_input("What should change?", max_chars=500, key=f"request{run_id}-{version}", disabled=busy,
+                          placeholder="Say that we met in Houston, and be more direct")
+            st.form_submit_button("Rewrite", on_click=ask_for_change, args=(run_id, draft, in_use), disabled=busy)
+        with st.container(horizontal=True):
+            for label, request in SHORTCUTS.items():
+                st.button(label, on_click=new_draft, args=(run_id, draft, in_use, request), disabled=busy)
+        st.caption("The checks can miss something new, so read the result before approving. To open with a different "
+                   "fact, press Use this hook further down.")
+        if draft.get("request"):
+            st.caption(f"You asked for: {esc(draft['request'])}")
+    with st.container(border=True):
         st.markdown("**Or reject it.** One click on a reason rejects the draft.")
         with st.container(horizontal=True):  # buttons wrap to the next line, so their labels are never cut
             for number, reason in enumerate(REASONS):
@@ -221,8 +258,8 @@ with evidence:
         st.caption("These are for the original draft.")
     show_claims(result["claims"])
 
-facts, in_use = judged["facts"], draft.get("hook", judged["best_hook"])
-switch = partial(use_hook, run_id, draft)
+facts = judged["facts"]
+switch = partial(new_draft, run_id, draft)
 st.subheader("Other facts you could use" if hook else "Facts you could use")
 show_other_hooks(facts, in_use, switch, busy)
 never = sum(level(fact) == "avoid" for fact in facts)

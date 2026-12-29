@@ -90,10 +90,10 @@ def do_step(step: str, run: dict) -> dict:
     return write_and_look(run)
 
 
-def write_and_look(run: dict, hook_id: int | None = None) -> dict:
+def write_and_look(run: dict, hook_id: int | None = None, change: dict | None = None) -> dict:
     """Write and check the email, then add the second check's note about the finished draft."""
     judged = run["steps"]["judge"]["output"]
-    draft = write(prospect(run), role(run), judged, hook_id=hook_id)
+    draft = write(prospect(run), role(run), judged, hook_id=hook_id, change=change)
     hook = next((fact for fact in judged["facts"] if fact["id"] == draft["hook"]), None)
     email = Email(subject=draft["subject"], body=body_of(draft["email"]))
     return {**draft, "second_check": look_closer(email, prospect(run), role(run), hook)}
@@ -135,13 +135,13 @@ def work(run_id: int) -> None:
     store.update(run_id, status=store.get(run_id)["steps"]["draft"]["output"]["status"])
 
 
-def rewrite(run_id: int, hook_id: int) -> None:
-    """Do the draft step again with another hook. The old draft stays unless the new one is written."""
+def rewrite(run_id: int, hook_id: int | None, change: dict | None = None) -> None:
+    """Do the draft step again with another hook, or with a change the rep asked for. The old draft stays unless the new one is written."""
     run = store.get(run_id)
     old = run["steps"]["draft"]["output"]
 
     def make() -> dict:
-        new = write_and_look(run, hook_id)
+        new = write_and_look(run, hook_id, change)
         return {**new, "earlier": old.get("earlier", []) + [{k: v for k, v in old.items() if k != "earlier"}]}
 
     # The run keeps its status, so if the app closes now it is still waiting for review, with this reason.
@@ -171,14 +171,14 @@ def resume(run_id: int, fresh: bool = False) -> bool:
     return True
 
 
-def redraft(run_id: int, hook_id: int) -> bool:
-    """Write a new draft with another hook, in the background. False if another run is working."""
+def redraft(run_id: int, hook_id: int | None, change: dict | None = None) -> bool:
+    """Write a new draft with another hook or a change the rep asked for, in the background. False if another run is working."""
     if store.get(run_id)["status"] not in store.TO_REVIEW:  # decided meanwhile, in another window
         return False
     if not _lock.acquire(blocking=False):
         return False
     _active.update(run_id=run_id, step="draft", since=time.time(), redraft=True)
-    threading.Thread(target=_work_and_release, args=(rewrite, run_id, hook_id), daemon=True).start()
+    threading.Thread(target=_work_and_release, args=(rewrite, run_id, hook_id, change), daemon=True).start()
     return True
 
 

@@ -117,7 +117,7 @@ This works even if the live run is stuck. The live run carries on in the backgro
 | Choose the hook | "The AI rates each fact. Code turns ratings into a score out of 100 and one of three levels." | Ratings move between repeats. | `pipeline/judge.py`, `judge`, `judge_fact`, `why_never` |
 | Write and check | "The writer sees one fact and one claim about Zamp. Code rules and an AI checker test it. One rewrite if it fails." | A guess sounds like a fact. Writer and checker are the same model. | `pipeline/draft.py`, `write`, `check`, `rule_problems` |
 | Second check | "A different model answers six yes or no questions. It only warns." | It misses things, raises false alarms, and gives no reason. | `pipeline/second_check.py`, `look_closer` |
-| Person's review | "I read it beside the evidence, edit, then approve or reject. Nothing is sent." | The person approves a flawed draft. The app records that. | `views/review.py`, `decide` |
+| Person's review | "I read it beside the evidence, edit it or tell the AI what to change, then approve or reject. Nothing is sent." | The person approves a flawed draft. The app records that. | `views/review.py`, `decide` |
 
 The steps are run and saved by `work` in `pipeline/runner.py`.
 

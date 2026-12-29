@@ -43,6 +43,7 @@ def approve(email, **extra):
         ({"body": GOOD.body.replace("2 bakeries", "nearly eight bakeries")}, 'amount "eight"'),
         ({"body": GOOD.body.replace("is fine", "is done in half the time")}, 'amount "half"'),
         ({"body": GOOD.body.replace("plain words", "words from our team")}, "own team"),
+        ({"body": GOOD.body.replace("a short call help", "it help to grow without adding headcount")}, "no customers, results"),
         ({"subject": "After the layoffs"}, "sensitive"),
         ({"subject": "Bakeries?"}, "one question"),
         ({"body": GOOD.body + " [link]"}, "placeholder"),
@@ -73,7 +74,7 @@ def test_review_turns_findings_into_problems():
         assert any(expected in p for p in problems)
 
 
-def run(monkeypatch, replies, judged=JUDGED):
+def run(monkeypatch, replies, judged=JUDGED, **choices):
     sent = []
 
     def fake_ask(instructions, content, shape, reads_pages=True, models=None):
@@ -84,7 +85,7 @@ def run(monkeypatch, replies, judged=JUDGED):
         return reply
 
     monkeypatch.setattr(d, "ask", fake_ask)
-    return d.write(PRIYA, "CFO", judged), sent
+    return d.write(PRIYA, "CFO", judged, **choices), sent
 
 
 def test_good_draft_is_ready_and_the_writer_never_sees_other_facts(monkeypatch):
@@ -119,6 +120,41 @@ def test_a_tie_keeps_the_later_draft(monkeypatch):
     second = GOOD.model_copy(update={"subject": "About the layoffs"})
     result, _ = run(monkeypatch, [first, approve(first), second, approve(second)])
     assert result["subject"] == "About the layoffs"
+
+
+ON_SCREEN = {"subject": "Bakeries", "email": f"Hi Dr Shah,\n\n{GOOD.body}\n\nBest,\nAtharva"}
+
+
+def test_a_requested_change_starts_from_the_email_on_screen(monkeypatch):
+    short = GOOD.model_copy(update={"body": f"{DATED} I'm with Zamp, and it works on top of the ERP you have today. "
+                                            "Would a short call help?"})
+    assert any("words" in p for p in d.rule_problems(short, HOOK, CLAIM))  # too short unless the rep asked
+    result, sent = run(monkeypatch, [short, approve(short)], hook_id=1, change={**ON_SCREEN, "request": "Shorter"})
+    assert result["status"] == "ready" and result["request"] == "Shorter"
+    brief = sent[0][1]
+    assert brief["current_email"] == {"subject": "Bakeries", "body": GOOD.body} and brief["rep_request"] == "Shorter"
+    assert result["email"].startswith("Hi Dr Shah,\n\n") and result["email"].endswith("\n\nBest,\nAtharva")
+    assert "net loss" not in json.dumps(brief)
+
+
+def test_a_request_we_cannot_back_up_is_kept_but_flagged(monkeypatch):
+    told = GOOD.model_copy(update={"body": GOOD.body.replace("Would", "We cut costs by 40%. Would")})
+    result, sent = run(monkeypatch, [told, approve(told)] * 2, change={**ON_SCREEN, "request": "Say we cut costs by 40%"})
+    assert result["status"] == "needs_attention" and "40%" in result["email"]
+    assert any("number 40" in p for p in result["problems"]) and sent[2][1]["rep_request"]
+
+
+def test_the_change_rules_are_sent_only_when_the_rep_asked(monkeypatch):
+    told = []
+
+    def fake(instructions, content, shape, **_):
+        told.append(instructions)
+        return d.Written(subject=GOOD.subject, paragraphs=[GOOD.body]) if shape is d.Written else approve(GOOD)
+
+    monkeypatch.setattr(d, "ask", fake)
+    d.write(PRIYA, "CFO", JUDGED)
+    d.write(PRIYA, "CFO", JUDGED, change={**ON_SCREEN, "request": "Warmer"})
+    assert [text for text in told if text != d.CHECKER] == [d.WRITER, d.WRITER + d.CHANGE]
 
 
 def test_no_hook_gives_a_low_confidence_draft(monkeypatch):

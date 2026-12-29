@@ -91,17 +91,25 @@ def model_name(model: str) -> str:
     return model.replace("-", " ").title()
 
 
+def backups_in(saved: dict) -> list[str]:
+    """The backup models that did this step. The fast model is a backup only if other models were passed over."""
+    return [m for m in saved["models"] if m in CAREFUL_MODELS[1:]
+            and (m not in FAST_MODELS or saved["output"].get("skipped_models"))]
+
+
 def show_model_notes(run: dict) -> None:
     """Which steps the fast model or a backup model did, and why."""
     fast = [runner.STEPS[step] for step in ("identify", "extract", "judge")
             if any(m in FAST_MODELS for m in run["steps"].get(step, {}).get("models", []))]
     if fast:
-        st.warning(f"**Prototype run.** {model_name(FAST_MODELS[0])} did these careful steps: {', '.join(fast)}. "
+        as_backup = any(m in FAST_MODELS for saved in run["steps"].values() for m in backups_in(saved))
+        title = "The last backup was used." if as_backup else "Prototype run."
+        st.warning(f"**{title}** {model_name(FAST_MODELS[0])} did these careful steps: {', '.join(fast)}. "
                    "It makes more mistakes there, so check every fact before you use this draft.", icon=":material/science:")
     lines, used = [], []
     for step, title in runner.STEPS.items():
         saved = run["steps"].get(step)
-        backups = [m for m in CAREFUL_MODELS[1:] if saved and m in saved["models"]]
+        backups = backups_in(saved) if saved else []
         if not backups:
             continue
         used += backups
@@ -337,7 +345,7 @@ def show_steps(run: dict, reveal: int | None = None) -> None:
             out = saved["output"]
             paused = step == "identify" and out["status"] != "confirmed"
             details = [f"{saved['seconds']:.0f}s"] if saved["seconds"] and not saved["reused"] else []
-            details += [model_name(m) + (" as backup" if m in CAREFUL_MODELS[1:] else "") for m in saved["models"]]
+            details += [model_name(m) + (" as backup" if m in backups_in(saved) else "") for m in saved["models"]]
             took = f" ({', '.join(details)})" if details else ""
             icon = ":material/help:" if paused else ":material/check:"
             with st.expander(f"**{title}**{took}: {esc(step_summary(step, out))}", icon=icon):
